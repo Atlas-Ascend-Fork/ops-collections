@@ -58,6 +58,10 @@ COLLECTION_HOST_DEVICE constexpr std::size_t BitCeil(std::size_t n)
     }
     std::size_t x = 1;
     while (x < n) {
+        if (x > static_cast<std::size_t>(-1) / 2) {
+            // Zero signals that the next power of two is unrepresentable.
+            return 0;
+        }
         x <<= 1;
     }
     return x;

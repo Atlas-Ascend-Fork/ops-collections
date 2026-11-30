@@ -9,6 +9,7 @@
  */
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -17,6 +18,18 @@
 #include "probing_scheme.h"
 #include "storage.h"
 #include "utility/math_utils.h"
+
+TEST_CASE("BitCeil returns zero when the rounded size is unrepresentable", "[math-utils][bit-ceil]")
+{
+    using Size = std::size_t;
+    constexpr Size highest_power_of_two = Size{1} << (std::numeric_limits<Size>::digits - 1);
+
+    CHECK(aclco::BitCeil(0) == 1);
+    CHECK(aclco::BitCeil(highest_power_of_two - 1) == highest_power_of_two);
+    CHECK(aclco::BitCeil(highest_power_of_two) == highest_power_of_two);
+    CHECK(aclco::BitCeil(highest_power_of_two + 1) == 0);
+    CHECK(aclco::BitCeil(std::numeric_limits<Size>::max()) == 0);
+}
 
 TEST_CASE("IntDivCeil handles nonnegative values at integer limits", "[math-utils][int-div-ceil]")
 {
