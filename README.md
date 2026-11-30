@@ -232,7 +232,7 @@ bash scripts/build.sh -rp
 ```sh
 bash scripts/build.sh -doc
 ```
-打开`html`文件夹中的`index.html`文件，即为文档主页。
+打开`docs/html`文件夹中的`index.html`文件，即为文档主页。
 
 常用Doxygen注释命令清单如下：
 | 命令                     | 说明            |
