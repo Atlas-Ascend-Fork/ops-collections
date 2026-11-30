@@ -82,7 +82,8 @@ class OpenAddressingImpl {
                               aclrtStream stream,
                               bool clearOnConstruction)
     : probingScheme_{ValidateInputs(probingScheme, pred)},
-      storage_{MakeValidExtent<ProbingScheme, Storage>(capacity), DefaultAllocator<ValueType>()},
+      storage_{ValidateKernelExtent(static_cast<SizeType>(MakeValidExtent<ProbingScheme, Storage>(capacity))),
+               DefaultAllocator<ValueType>()},
       emptyValue_{reinterpret_cast<ValueType&>(emptyValue)},
       predicate_{pred}
   {
@@ -542,6 +543,14 @@ class OpenAddressingImpl {
       throw std::length_error("OpenAddressing: batch size exceeds the kernel index range");
     }
     return static_cast<uint32_t>(count);
+  }
+
+  static SizeType ValidateKernelExtent(SizeType capacity)
+  {
+    if (static_cast<uint64_t>(capacity) > static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())) {
+      throw std::length_error("OpenAddressing: capacity exceeds the kernel 32-bit table size range");
+    }
+    return capacity;
   }
 
  protected:
