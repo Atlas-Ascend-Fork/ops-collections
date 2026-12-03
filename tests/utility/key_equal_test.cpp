@@ -30,14 +30,6 @@ namespace
 template <typename K, typename V>
 using Pair = aclco::Pair<K, V>;
 
-template <typename T>
-struct UnEqualTo
-{
-  COLLECTION_HOST_DEVICE constexpr bool operator()(T const& lhs, T const& rhs) const noexcept
-  {
-    return lhs != rhs;
-  }
-};
 } // namespace
 
 namespace {
@@ -203,16 +195,38 @@ TEMPLATE_TEST_CASE_SIG(
   }
 }
 
-  TEMPLATE_TEST_CASE_SIG(
-  "static_map un equal key equal",
-  "[static_map][un_equal_key_equal]",
+namespace
+{
+template <typename Key>
+struct SameSlotHash
+{
+  using ArgumentType = Key;
+  using ResultType = uint32_t;
+  COLLECTION_HOST_DEVICE constexpr ResultType operator()(Key const&) const noexcept
+  {
+    return 0u;
+  }
+};
+
+template <typename Key>
+struct OneAndThreeEqual {
+  COLLECTION_HOST_DEVICE constexpr bool operator()(Key lhs, Key rhs) const noexcept
+  {
+    return lhs == rhs || ((lhs == Key{1} || lhs == Key{3}) && (rhs == Key{1} || rhs == Key{3}));
+  }
+};
+} // namespace
+
+TEMPLATE_TEST_CASE_SIG(
+  "static_map honors a custom key equivalence",
+  "[static_map][custom_key_equal]",
   ((typename K, typename V, int BucketSize), K, V, BucketSize),
   (uint32_t, uint32_t, 1),
   (uint32_t, uint32_t, 5),
   (uint64_t, uint64_t, 1),
   (uint64_t, uint64_t, 5),
   (float, float, 1),
-  (float, float, 5)) 
+  (float, float, 5))
 {
   aclco::test::AclGlobalGuard g_acl;
   aclco::test::AclStreamGuard sg;
@@ -220,31 +234,46 @@ TEMPLATE_TEST_CASE_SIG(
 
   using Key   = K;
   using Value = V;
-  constexpr int BS = BucketSize;
 
   auto sent = aclco::test::MakeDefaultSentinels<Key, Value>();
 
-  std::size_t capacity = GENERATE(10000000u);
+  auto map = aclco::test::map_factory::MakeStaticMap<Key, Value, BucketSize,
+    aclco::LinearProbing<SameSlotHash<Key>>, OneAndThreeEqual<Key>>(128, sent, stream);
 
-  auto map = aclco::test::map_factory::MakeStaticMap<Key, Value, BS, aclco::test::map_factory::LinearProbing<Key>, UnEqualTo<Key>>(
-    capacity, sent, stream);
+  Key const k1{1};
+  Key const k2{3};
 
-  auto seed = GENERATE(1u);
-  auto ratio = GENERATE(0.5f);
-  auto n = static_cast<std::size_t>(ratio * capacity);
+  SECTION("empty slot accepts insert regardless of comparator") {
+    Pair<Key, Value> input{k1, Value{31}};
+    aclco::test::DeviceBuffer<Pair<Key, Value>> dPair(1);
+    dPair.CopyFromHostAsync(&input, 1, stream);
+    REQUIRE(map.Insert(dPair.Data(), aclco::Extent<std::size_t>{1}, stream) == 0);
+  }
 
-  //测试UnEqualTo KeyEqual
-  SECTION("default unEqual keyEqual insert") {
-    CAPTURE(seed, n, capacity, BS);
-    auto hostPairs = aclco::test::MakeExamples<Key, Value>(seed, n, sent, "uniform", true);
-    aclco::test::DeviceBuffer<Pair<Key, Value>> dPairs(n);
+  SECTION("occupied slot is duplicate when comparator claims equal") {
+    const Pair<Key, Value> input[] = {{k1, Value{31}}, {k2, Value{32}}};
+    aclco::test::DeviceBuffer<Pair<Key, Value>> dPair(1);
+    dPair.CopyFromHostAsync(&input[0], 1, stream);
+    REQUIRE(map.Insert(dPair.Data(), aclco::Extent<std::size_t>{1}, stream) == 0);
+    dPair.CopyFromHostAsync(&input[1], 1, stream);
+    REQUIRE(map.Insert(dPair.Data(), aclco::Extent<std::size_t>{1}, stream) == 1);
+  }
 
-    dPairs.CopyFromHostAsync(hostPairs.data(), n, stream);
+  SECTION("non-equivalent keys coexist despite colliding hashes") {
+    const Pair<Key, Value> input[] = {{k1, Value{31}}, {Key{2}, Value{32}}};
+    aclco::test::DeviceBuffer<Pair<Key, Value>> dPairs(2);
+    dPairs.CopyFromHostAsync(input, 2, stream);
+    REQUIRE(map.Insert(dPairs.Data(), aclco::Extent<std::size_t>{2}, stream) == 0);
+  }
 
-    auto fail = map.Insert(static_cast<void*>(dPairs.Data()), 
-                          aclco::Extent<std::size_t>(n), stream);
-    REQUIRE(fail == n);
-
+  SECTION("same key remains a duplicate under the equivalence relation") {
+    Pair<Key, Value> input{k1, Value{31}};
+    aclco::test::DeviceBuffer<Pair<Key, Value>> dPair(1);
+    dPair.CopyFromHostAsync(&input, 1, stream);
+    REQUIRE(map.Insert(dPair.Data(), aclco::Extent<std::size_t>{1}, stream) == 0);
+    input.second = Value{33};
+    dPair.CopyFromHostAsync(&input, 1, stream);
+    REQUIRE(map.Insert(dPair.Data(), aclco::Extent<std::size_t>{1}, stream) == 1);
   }
 }
 

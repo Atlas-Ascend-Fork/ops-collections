@@ -282,7 +282,8 @@ struct MinSignedHash {
   using ResultType = int32_t;
   COLLECTION_HOST_DEVICE constexpr ResultType operator()(Key const&) const noexcept
   {
-    return std::numeric_limits<int32_t>::min();
+    constexpr ResultType minimum = std::numeric_limits<int32_t>::min();
+    return minimum;
   }
 };
 } // namespace

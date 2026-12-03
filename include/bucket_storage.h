@@ -18,6 +18,18 @@
 
 // 1、实现基本的内存管理功能 2、自定义alloctor和释放
 namespace aclco {
+namespace detail {
+template <typename Size>
+struct BucketStorageSize {
+  using Type = Size;
+};
+
+template <typename Size, std::size_t N>
+struct BucketStorageSize<aclco::Extent<Size, N>> {
+  using Type = Size;
+};
+} // namespace detail
+
   /**
    * @brief 桶存储容器类，实现基本的内存管理功能
    * 
@@ -36,12 +48,12 @@ template <typename T,
           typename Allocator = DefaultAllocator<T>> //unfinish...
 class BucketStorage {
  public:
-  static_assert(std::is_integral_v<Extent> && std::is_unsigned_v<Extent>,
+  using SizeType = typename detail::BucketStorageSize<Extent>::Type;
+  static_assert(std::is_integral_v<SizeType> && std::is_unsigned_v<SizeType>,
                 "SizeType must be an unsigned integral type to keep probe indexes valid");
   static constexpr uint32_t bucketSize = BucketSize; ///< Number of elements processed per bucket
 
   using ExtentType = Extent;
-  using SizeType = Extent; ///< Storage size type
   using ValueType = T; ///< Slot type
   using AllocatorType = typename std::allocator_traits<Allocator>::template rebind_alloc<ValueType>;
   //using ref_type = bucket_storage_ref<value_type, bucket_size, extent_type>;  // 后续补齐ref
