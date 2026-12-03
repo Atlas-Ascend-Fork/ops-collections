@@ -427,7 +427,11 @@ class OpenAddressingImpl {
 
   bool CanClearSimd() const
   {
-    return sizeof(ValueType) <= 16 && sizeof(ValueType) % sizeof(uint32_t) == 0;
+    if (sizeof(ValueType) > 16 || sizeof(ValueType) % sizeof(uint32_t) != 0) {
+      return false;
+    }
+    const auto tableCapacity = static_cast<uint64_t>(storage_.Capacity()) * sizeof(ValueType) / sizeof(uint32_t);
+    return tableCapacity % BLOCK_SIZE == 0 && tableCapacity <= std::numeric_limits<uint32_t>::max();
   }
 
   void Clear(aclrtStream stream)
