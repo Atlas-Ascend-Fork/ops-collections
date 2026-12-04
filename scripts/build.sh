@@ -230,7 +230,13 @@ function build_catch2() {
   mkdir -p "${catch2_src}"
   if [ ! -d "${catch2_src}/.git" ]; then
     echo "[3rdparty] 克隆 Catch2 到 ${catch2_src}"
-    git clone --depth 1 --branch v3.5.4 "${catch2_repo}" "${catch2_src}"
+    if ! git clone --depth 1 --branch v3.5.4 "${catch2_repo}" "${catch2_src}"; then
+      catch2_fallback_repo="https://gitcode.com/gh_mirrors/ca/Catch2.git"
+      echo "[3rdparty] 默认源克隆失败，回退到 GitCode 镜像 ${catch2_fallback_repo}"
+      rm -rf "${catch2_src}"
+      mkdir -p "${catch2_src}"
+      git clone --depth 1 --branch v3.5.4 "${catch2_fallback_repo}" "${catch2_src}"
+    fi
   fi
 
   mkdir -p "${catch2_build}" "${catch2_install}"
