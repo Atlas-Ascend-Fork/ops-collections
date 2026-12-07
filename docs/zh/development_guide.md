@@ -671,6 +671,6 @@ TEMPLATE_TEST_CASE_SIG(
 
 ## 六、更多资源
 
-- **[返回README](../README.md)**
-- **[查看API文档](API文档和使用示例.md)**
+- **[返回README](../../README.md)**
+- **[查看API文档](api_reference.md)**
 - **[CANN社区版文档](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/900beta2/index/index.html)**
