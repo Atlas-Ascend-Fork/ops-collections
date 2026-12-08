@@ -11,6 +11,8 @@
 
 #include <acl/acl.h>
 
+#include <memory>
+#include <new>
 #include <type_traits>
 
 #include "detail/storages/storage_base.h"
@@ -35,11 +37,14 @@ class ArgStorage {
   using SlotDeleterType = CustomDeleter<AllocatorType>;
 
   explicit constexpr ArgStorage(Allocator const& allocator = {})
-  : allocator_(allocator),
-    capacity_(sizeof(ValueType)),
+  : capacity_(sizeof(ValueType)),
+    allocator_(allocator),
     slots_{nullptr, SlotDeleterType{allocator_}}
   {
     slots_.reset(allocator_.Allocate(defaultArgsStorageSize));
+    if (!slots_) {
+      throw std::bad_alloc{};
+    }
   }
 
   ArgStorage(ArgStorage&&) = default;
@@ -75,7 +80,7 @@ class ArgStorage {
   void Initialize(ValueType value, aclrtStream stream = nullptr)
   {
     uint32_t ret = aclrtMemcpy((void*)slots_.get(), capacity_, (void*)&value, capacity_, ACL_MEMCPY_HOST_TO_DEVICE);
-    CheckRet(ret, "ArgStorage::Initialize::aclrtMemcpy");
+    CheckRetOrThrow(ret, "ArgStorage::Initialize::aclrtMemcpy");
   }
 
   // Enqueue counter reset before its consuming kernel on the same stream.
