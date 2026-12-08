@@ -296,9 +296,13 @@ function build_main_project() {
   else
     echo "[Main] 目标架构: ${ccec_aicore_arch}"
   fi
-  echo "[Main] 配置项目 (Catch2_DIR=${catch2_dir})"
+  local build_type="Release"
+  if [ "${need_debug}" = "--debug" ]; then
+    build_type="Debug"
+  fi
+  echo "[Main] 配置项目 (Catch2_DIR=${catch2_dir}, BuildType=${build_type})"
   cmake -S "${ROOT_DIR}" -B "${build_dir}" \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE="${build_type}" \
     -DCMAKE_CXX_COMPILER="${cce_compiler_path}" \
     -DCatch2_DIR="${catch2_dir}" \
     -DASCEND_HOME_PATH="${ascend_home_path}" \
@@ -345,9 +349,13 @@ function build_performance_project() {
   else
     echo "[Performance] 目标架构: ${ccec_aicore_arch}"
   fi
-  echo "[Performance] 配置项目"
+  local build_type="Release"
+  if [ "${need_debug}" = "--debug" ]; then
+    build_type="Debug"
+  fi
+  echo "[Performance] 配置项目 (BuildType=${build_type})"
   cmake -S "${ROOT_DIR}" -B "${perf_build_dir}" \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE="${build_type}" \
     -DCMAKE_CXX_COMPILER="${cce_compiler_path}" \
     -DASCEND_HOME_PATH="${ascend_home_path}" \
     -DCCE_AICORE_ARCH="${ccec_aicore_arch}" \
@@ -750,7 +758,7 @@ function main() {
       compile_testframework
       build_catch2
       build_main_project
-      run_tests "" ""
+      run_tests "$test_name" "$test_pattern"
       ;;
     "performance")
       build_performance_project
