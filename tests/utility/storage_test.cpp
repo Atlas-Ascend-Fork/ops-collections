@@ -12,6 +12,7 @@
 #include <acl/acl.h>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -104,6 +105,30 @@ class ThrowingCopyAllocator {
     return nullptr;
   }
   void Deallocate(ValueType*) {}
+};
+
+// 仅用于验证容量取整/饱和语义的桩分配器：不真正分配，返回固定非空指针，
+// 记录最后一次请求的元素数，析构路径的 Deallocate 为空操作。
+template <typename T>
+class FakeAllocator {
+ public:
+  using ValueType = T;
+  using value_type = T;
+
+  FakeAllocator() = default;
+  template <class U>
+  FakeAllocator(FakeAllocator<U> const&) noexcept
+  {
+  }
+
+  ValueType* Allocate(std::size_t n)
+  {
+    lastRequest = n;
+    return reinterpret_cast<ValueType*>(0x1000);
+  }
+  void Deallocate(ValueType*) {}
+
+  std::size_t lastRequest = 0;
 };
 } // namespace
 
@@ -278,4 +303,57 @@ TEST_CASE("BucketStorage Initialize sets all values and capacity", "[storage]")
   for (std::uint32_t i = 0; i < capacity; ++i) {
     REQUIRE(host[i] == initValue);
   }
+}
+
+TEST_CASE("BucketStorage rounds capacity up to the bucket multiple", "[storage][roundup]")
+{
+  aclco::test::AclGlobalGuard aclGlobal{};
+
+  using Value = std::uint64_t;
+  FakeAllocator<Value> allocator;
+  aclco::BucketStorage<Value, 4, std::uint32_t, FakeAllocator<Value>> storage{10U, allocator};
+  REQUIRE(storage.Capacity() == 12U);
+  REQUIRE(storage.GetExtent() == 12U);
+}
+
+TEST_CASE("BucketStorage saturates capacity near the size-type limit instead of wrapping", "[storage][roundup]")
+{
+  aclco::test::AclGlobalGuard aclGlobal{};
+
+  // 尺寸域用 uint8_t 压缩「取整越过上限」路径：255 向上取整到 4 的倍数（256）会越过
+  // uint8_t 上限，直接 cast 回 Extent 将回绕成 0；正确行为是饱和到 252（63*4）。
+  using Value = std::uint8_t;
+  FakeAllocator<Value> allocator;
+  constexpr std::uint8_t maxMultiple = std::numeric_limits<std::uint8_t>::max() / 4U * 4U;
+  REQUIRE(maxMultiple == 252U);
+
+  aclco::BucketStorage<Value, 4, std::uint8_t, FakeAllocator<Value>> saturated{
+      std::numeric_limits<std::uint8_t>::max(), allocator};
+  REQUIRE(saturated.Capacity() == maxMultiple);
+  REQUIRE(saturated.GetExtent() == maxMultiple);
+
+  // 恰好落在最大倍数上时不触发饱和路径，容量原样保留
+  aclco::BucketStorage<Value, 4, std::uint8_t, FakeAllocator<Value>> exact{maxMultiple, allocator};
+  REQUIRE(exact.Capacity() == maxMultiple);
+}
+
+TEST_CASE("BucketStorage roundup covers partial, exact-multiple and zero capacities", "[storage][roundup]")
+{
+  aclco::test::AclGlobalGuard aclGlobal{};
+
+  using Value = std::uint64_t;
+  FakeAllocator<Value> allocator;
+
+  // BucketSize=5：6→10（向上取整）、5→5（恰为倍数）、0→0（零容量不分配）
+  aclco::BucketStorage<Value, 5, std::uint32_t, FakeAllocator<Value>> partial{6U, allocator};
+  REQUIRE(partial.Capacity() == 10U);
+  REQUIRE(partial.GetExtent() == 10U);
+
+  aclco::BucketStorage<Value, 5, std::uint32_t, FakeAllocator<Value>> exactMultiple{5U, allocator};
+  REQUIRE(exactMultiple.Capacity() == 5U);
+  REQUIRE(exactMultiple.GetExtent() == 5U);
+
+  aclco::BucketStorage<Value, 5, std::uint32_t, FakeAllocator<Value>> zero{0U, allocator};
+  REQUIRE(zero.Capacity() == 0U);
+  REQUIRE(zero.GetExtent() == 0U);
 }
