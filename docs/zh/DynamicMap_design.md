@@ -234,7 +234,7 @@ flowchart TD
 
 ### 3.2.4 dtype 支持
 
-`DynamicMap<Key,T>` 模板化，实例化 `uint16`/`uint32`/`uint64`/`float32` 的 key/value 组合；底层 `StaticMap` 已模板化，复用其哈希（`murmurhash3_32`）、比较器（`EqualTo`）与探测策略（`LinearProbing`）。device 合并核按 `value` 类型与哨兵 `emptyValue` 进行相等判断，`float` 按位/数值相等同样适用，不需要为类型单独特化。
+`DynamicMap<Key,T>` 模板化，实例化 `uint16`/`uint32`/`uint64`/`float32` 的 key/value 组合；底层 `StaticMap` 已模板化，复用其哈希（`murmurhash3_32`）、比较器（`EqualTo`）与探测策略（`LinearProbing`）。设备合并核按位比较浮点值与空值标记，整数值沿用数值比较。
 
 ### 3.2.5 性能优化策略
 
@@ -264,7 +264,7 @@ flowchart TD
 | **同批/跨批重复 key** | 由活跃子表内 CAS 同槽仲裁去重——同一 key 仅一个写入者占据槽位，`Insert` 返回值为去重后的实际新增数；`size_` 据此累加，不会重复计数。 |
 | **插入中途触发增长** | 同步 Insert 按余量分块，块满才激活新子表，块内不增长；异步 InsertAsync 写前 `EnsureActiveRoom(n)` 保证整批落在同一子表内。 |
 | **跨子表 InsertOrAssign 重新赋值** | 对"已存在于非活跃子表"的 key 重新赋值，当前仅写入活跃子表会产生重复（见 §5 已知限制）；对增长容器**插入全新键**（常规用法）完全正确。 |
-| **`float` value 的命中判断** | 合并核以 `value == emptyValue` 判定是否命中，`float` 按数值与按位相等处理，与整型走同一套逻辑，无需特化。 |
+| **`float` value 的命中判断** | 浮点值与 `emptyValue` 的位模式完全一致时才视为空值，保留零的符号并区分不同的 NaN 载荷。 |
 
 ### 3.3 支持硬件
 
@@ -286,7 +286,7 @@ flowchart TD
 | --- | --- | --- |
 | 规模 × 子表数 | 大插入量触发多次增长，子表数增加 | 增长因子 2 使子表数 `O(log n)`，查询扇出可控 |
 | 单子表 vs 多子表 | 查询路径不同，性能差异大 | 单子表直接转发；多子表走 device 合并核 |
-| dtype（含 float32） | value 相等判断与哨兵比较 | 合并核按 value 类型与 `emptyValue` 比较，float 一致处理 |
+| dtype（含 float32） | value 相等判断与哨兵比较 | 浮点值与 `emptyValue` 逐位比较。 |
 | MatchingRate（Find/Contains/Erase） | 命中率影响有效工作量 | 语义与命中率无关；扇出按子表数恒定，结果正确性不受影响 |
 | Insert 重复 key | 同批/跨批重复 key | 活跃子表内由 StaticMap 表内去重；UNIQUE 分布下完全正确 |
 | InsertOrAssign 已存在 key | 更新 value 但不增 size | 仅"新插入"计入 `size_`，更新不计 |

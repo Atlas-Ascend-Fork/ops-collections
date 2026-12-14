@@ -15,17 +15,14 @@
 #include "detail/open_addressing/kernels.h"
 #include "kernel_operator.h"
 
-namespace aclco
-{
+namespace aclco {
 /** InsertIf/IoA 用 stencil 谓词：mask 字节为 0（不在任何旧子表）才执行。 */
-struct MaskIsZero
-{
+struct MaskIsZero {
     COLLECTION_HOST_DEVICE constexpr bool operator()(uint8_t v) const { return v == 0; }
 };
 
 /** InsertOrAssign 用 stencil 谓词：mask 字节非 0（命中旧子表）才执行 assign。 */
-struct MaskNonZero
-{
+struct MaskNonZero {
     COLLECTION_HOST_DEVICE constexpr bool operator()(uint8_t v) const { return v != 0; }
 };
 
@@ -38,8 +35,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ExtractKeys
     uint32_t blockNumber = AscendC::Simt::GetBlockNum();
     uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
     uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
-    for (uint32_t i = globalIdx; i < n; i += totalThreads)
-    {
+    for (uint32_t i = globalIdx; i < n; i += totalThreads) {
         *((__gm__ Key*)keys + i) = ((__gm__ PairT*)pairs + i)->first;
     }
 }
@@ -55,15 +51,12 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountZeroSi
     uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
     uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
     uint32_t localZero = 0;
-    for (uint32_t i = globalIdx; i < n; i += totalThreads)
-    {
-        if (*((__gm__ uint8_t*)mask + i) == 0)
-        {
+    for (uint32_t i = globalIdx; i < n; i += totalThreads) {
+        if (*((__gm__ uint8_t*)mask + i) == 0) {
             ++localZero;
         }
     }
-    if (localZero != 0)
-    {
+    if (localZero != 0) {
         AscendC::Simt::AtomicAdd(zeroNum, localZero);
     }
 }
@@ -81,16 +74,16 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void MergeFindSi
     uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
     uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
     Value empty = *((__gm__ Value*)emptyValue);
-    for (uint32_t i = globalIdx; i < n; i += totalThreads)
-    {
+    for (uint32_t i = globalIdx; i < n; i += totalThreads) {
         Value cur = *((__gm__ Value*)out + i);
-        bool isEmpty = cur == empty;
+        bool isEmpty;
         if constexpr (std::is_floating_point_v<Value>) {
-            // NaN sentinels match the original object representation, including the payload bits.
-            isEmpty = isEmpty || (empty != empty && detail::BitWiseCompare(cur, empty));
+            // Match the sentinel representation, preserving signed zeros and NaN payloads.
+            isEmpty = detail::BitWiseCompare(cur, empty);
+        } else {
+            isEmpty = cur == empty;
         }
-        if (isEmpty)
-        {
+        if (isEmpty) {
             *((__gm__ Value*)out + i) = *((__gm__ Value*)tmp + i);
         }
     }
@@ -104,10 +97,8 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void MergeContai
     uint32_t blockNumber = AscendC::Simt::GetBlockNum();
     uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
     uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
-    for (uint32_t i = globalIdx; i < n; i += totalThreads)
-    {
-        if (*((__gm__ uint8_t*)tmp + i) != 0)
-        {
+    for (uint32_t i = globalIdx; i < n; i += totalThreads) {
+        if (*((__gm__ uint8_t*)tmp + i) != 0) {
             *((__gm__ uint8_t*)out + i) = 1;
         }
     }
@@ -138,4 +129,4 @@ COLLECTION_AIV_GLOBAL void CountZero(__gm__ uint8_t* mask, uint32_t n, __gm__ ui
     AscendC::Simt::VF_CALL<CountZeroSimt<>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, mask, n, zeroNum);
 }
 
-}  // namespace aclco
+} // namespace aclco

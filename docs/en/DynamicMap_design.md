@@ -234,7 +234,7 @@ flowchart TD
 
 ### 3.2.4 dtype support
 
-`DynamicMap<Key,T>` is templated, instantiating `uint16`/`uint32`/`uint64`/`float32` key/value combinations; the underlying `StaticMap` is already templated, and its hash (`murmurhash3_32`), comparator (`EqualTo`), and probing strategy (`LinearProbing`) are reused. The device merge kernel performs equality checks by `value` type against the sentinel `emptyValue`; for `float`, bitwise/numeric equality applies equally, so no type-specific specialization is needed.
+`DynamicMap<Key,T>` is templated, instantiating `uint16`/`uint32`/`uint64`/`float32` key/value combinations; the underlying `StaticMap` is already templated, and its hash (`murmurhash3_32`), comparator (`EqualTo`), and probing strategy (`LinearProbing`) are reused. The merge kernel identifies a missing floating-point value by comparing its bits with the stored sentinel. Integer values use numeric equality.
 
 ### 3.2.5 Performance optimization strategies
 
@@ -264,7 +264,7 @@ Concurrent hashing requires differentiated handling under different dtypes / bou
 | **Duplicate keys within/between batches** | Deduplicated by CAS same-slot arbitration within the active sub-table — only one writer occupies a slot for the same key, and the `Insert` return value is the actual net-new count after dedup; `size_` accumulates accordingly and is never double-counted. |
 | **Growth triggered mid-insertion** | The synchronous Insert chunks by margin and activates a new sub-table only when a chunk is full; no growth occurs within a chunk. The asynchronous InsertAsync calls `EnsureActiveRoom(n)` before writing, guaranteeing the whole batch lands in the same sub-table. |
 | **Cross-sub-table InsertOrAssign reassignment** | Reassigning a key that "already exists in a non-active sub-table" currently writes only to the active sub-table, which would create a duplicate (see §5 known limitations); inserting **brand-new keys** into the growing container (the regular usage) is fully correct. |
-| **Hit determination for `float` values** | The merge kernel determines a hit by `value == emptyValue`; for `float`, numeric and bitwise equality are treated the same as for integers, following the same logic without specialization. |
+| **Hit determination for `float` values** | A floating-point value matches `emptyValue` only if all bits agree. This preserves the sign of zero and distinguishes NaN payloads. |
 
 ### 3.3 Supported hardware
 
@@ -286,7 +286,7 @@ Concurrent hashing requires differentiated handling under different dtypes / bou
 | --- | --- | --- |
 | Scale × sub-table count | Large insertion volumes trigger multiple growths, increasing the sub-table count | Growth factor 2 keeps the sub-table count `O(log n)`, keeping the query fan-out controllable |
 | Single vs multiple sub-tables | Query paths differ, with large performance differences | Single sub-table forwards directly; multiple sub-tables use the device merge kernel |
-| dtype (including float32) | Value equality checks and sentinel comparison | The merge kernel compares by value type against `emptyValue`; float is handled consistently |
+| dtype (including float32) | Value equality checks and sentinel comparison | Compare floating-point values with `emptyValue` bit for bit. |
 | MatchingRate (Find/Contains/Erase) | Hit rate affects the effective workload | Semantics are independent of the hit rate; the fan-out is constant by sub-table count, and correctness is unaffected |
 | Insert duplicate keys | Duplicate keys within/between batches | Deduplicated in-table by StaticMap within the active sub-table; fully correct under the UNIQUE distribution |
 | InsertOrAssign on existing keys | Updates the value but does not increase size | Only "newly inserted" keys count toward `size_`; updates do not |

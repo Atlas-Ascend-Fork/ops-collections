@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <unordered_map>
 #include <vector>
@@ -24,8 +25,7 @@
 #include "tests/common/device_buffer.h"
 #include "tests/common/generators.h"
 
-namespace
-{
+namespace {
 template <typename K, typename V>
 using Pair = aclco::Pair<K, V>;
 }
@@ -49,14 +49,14 @@ TEMPLATE_TEST_CASE_SIG("dynamic_map multi non-empty submap merge", "[dynamic_map
     std::size_t total = per * 2;
 
     auto all = aclco::test::MakeExamples<Key, Value>(/*seed=*/7u, total, sent, "uniform", /*unique=*/true);
-    if (all.size() < total)
-    {
+    if (all.size() < total) {
         SKIP("not enough unique pairs for Key type");
     }
 
     std::unordered_map<Key, Value> golden;
     golden.reserve(total);
-    for (auto& p : all) golden[p.first] = p.second;
+    for (auto& p : all)
+        golden[p.first] = p.second;
 
     DMap map(aclco::Extent<std::size_t>(initCap), sent.emptyKey, sent.emptyValue, sent.erasedKey, {}, {}, {}, stream);
 
@@ -74,7 +74,8 @@ TEMPLATE_TEST_CASE_SIG("dynamic_map multi non-empty submap merge", "[dynamic_map
     REQUIRE(map.Size() == static_cast<typename DMap::SizeType>(total));
 
     std::vector<Key> keys(total);
-    for (std::size_t i = 0; i < total; ++i) keys[i] = all[i].first;
+    for (std::size_t i = 0; i < total; ++i)
+        keys[i] = all[i].first;
     aclco::test::DeviceBuffer<Key> dKeys(total);
     dKeys.CopyFromHostAsync(keys.data(), total, stream);
     aclco::test::DeviceBuffer<Value> dVals(total);
@@ -85,13 +86,15 @@ TEMPLATE_TEST_CASE_SIG("dynamic_map multi non-empty submap merge", "[dynamic_map
     aclrtSynchronizeStream(stream);
     std::size_t findErr = 0;
     for (std::size_t i = 0; i < total; ++i)
-        if (outVals[i] != golden[keys[i]]) ++findErr;
+        if (outVals[i] != golden[keys[i]])
+            ++findErr;
     REQUIRE(findErr == 0);
 
     std::vector<Key> q = keys;
     auto absent = aclco::test::MakeExamples<Key, Value>(/*seed=*/9999u, total, sent, "uniform", true);
     for (auto& p : absent)
-        if (!golden.count(p.first)) q.push_back(p.first);
+        if (!golden.count(p.first))
+            q.push_back(p.first);
     std::size_t qn = q.size();
     aclco::test::DeviceBuffer<Key> dQ(qn);
     dQ.CopyFromHostAsync(q.data(), qn, stream);
@@ -101,29 +104,32 @@ TEMPLATE_TEST_CASE_SIG("dynamic_map multi non-empty submap merge", "[dynamic_map
     dC.CopyToHostAsync(outC.data(), qn, stream);
     aclrtSynchronizeStream(stream);
     std::size_t cErr = 0;
-    for (std::size_t i = 0; i < qn; ++i)
-    {
+    for (std::size_t i = 0; i < qn; ++i) {
         bool exp = golden.count(q[i]) > 0;
-        if ((outC[i] != 0) != exp) ++cErr;
+        if ((outC[i] != 0) != exp)
+            ++cErr;
     }
     REQUIRE(cErr == 0);
 }
 
-TEST_CASE("dynamic_map Find merges later hits with a floating-point empty value", "[dynamic_map][merge][float_sentinel]")
+TEST_CASE("dynamic_map Find merges later hits with a floating-point empty value",
+          "[dynamic_map][merge][float_sentinel]")
 {
     aclco::test::AclGlobalGuard acl;
     aclco::test::AclStreamGuard guard;
     using Key = uint32_t;
     using Extent = aclco::Extent<std::size_t>;
     using Map = aclco::DynamicMap<Key, float, Extent, aclco::EqualTo<Key>,
-                                 aclco::LinearProbing<aclco::murmurhash3_32<Key>>, aclco::Storage<1>>;
+                                  aclco::LinearProbing<aclco::murmurhash3_32<Key>>, aclco::Storage<1>>;
     const auto sent = aclco::test::MakeDefaultSentinels<Key, float>();
-    const bool useNaN = GENERATE(false, true);
-    const auto empty = useNaN ? std::numeric_limits<float>::quiet_NaN() : -999.0f;
-    CAPTURE(useNaN);
+    const float empty = GENERATE(-999.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f, -0.0f);
+    // A negative quiet NaN is a valid hit when the sentinel is a positive quiet NaN.
+    // Check the complete representation for both NaN and the two signed zeros.
+    const float first = (empty == 0.0f || std::isnan(empty)) ? -empty : 11.0f;
+    CAPTURE(empty, std::signbit(empty));
     Map map(Extent{40000}, sent.emptyKey, empty, sent.erasedKey, {}, {}, {}, guard.stream);
 
-    const std::array<Pair<Key, float>, 2> pairs{{{7, 11.0f}, {42, 42.0f}}};
+    const std::array<Pair<Key, float>, 2> pairs{{{7, first}, {42, 42.0f}}};
     aclco::test::DeviceBuffer<Pair<Key, float>> dPairs(pairs.size());
     dPairs.CopyFromHostAsync(pairs.data(), pairs.size(), guard.stream);
     REQUIRE(map.Insert(dPairs.Data(), Extent{1}, guard.stream) == 1);
@@ -142,7 +148,7 @@ TEST_CASE("dynamic_map Find merges later hits with a floating-point empty value"
     dValues.CopyToHostAsync(values.data(), values.size(), guard.stream);
     aclco::test::Sync(guard.stream);
 
-    CHECK(values[0] == 11.0f);
+    CHECK(std::memcmp(&values[0], &first, sizeof(float)) == 0);
     CHECK(values[1] == 42.0f);
-    CHECK((useNaN ? std::isnan(values[2]) : values[2] == empty));
+    CHECK(std::memcmp(&values[2], &empty, sizeof(float)) == 0);
 }
