@@ -48,8 +48,8 @@ public:
     // code byte-identical to the previous single-load path. Why this is faster is not claimed here:
     // bucket starts are not aligned to the access granularity, so the narrower read is not shown to
     // cut per-probe traffic.
-    static constexpr bool deferPayloadLoad =
-        hasPayload && bucketSize > 3 && sizeof(ValueType) > sizeof(uint64_t) && sizeof(KeyType) < sizeof(uint64_t);
+    static constexpr bool deferPayloadLoad = hasPayload && bucketSize > 3 && sizeof(ValueType) > sizeof(uint64_t) &&
+                                             sizeof(KeyType) < sizeof(uint64_t);
     using PayloadType = PayloadTypeT<ValueType>;
 
     COLLECTION_HOST_DEVICE explicit constexpr OpenAddressingRefImpl(ValueType emptySlotValue, KeyEqual const& predicate,
@@ -106,8 +106,8 @@ public:
     }
 
     template <typename Value>
-    COLLECTION_SIMT_DEVICE UintBySizeT<sizeof(Value)> PackCasExpected(
-        __gm__ UintBySizeT<sizeof(Value)>* slot, Value const& expected) noexcept
+    COLLECTION_SIMT_DEVICE UintBySizeT<sizeof(Value)> PackCasExpected(__gm__ UintBySizeT<sizeof(Value)>* slot,
+                                                                      Value const& expected) noexcept
     {
         using PackedType = UintBySizeT<sizeof(Value)>;
         if constexpr (isPairV<Value>) {
@@ -207,9 +207,11 @@ public:
 
     /** assign 写：≤8B 槽整槽原生宽度写（key 不变），避免 sub-word 拆写走 GM 读改写慢通道。 */
     template <typename Value>
-    COLLECTION_SIMT_DEVICE void AssignPayload(__gm__ Value* address, Value desired) noexcept
+    COLLECTION_SIMT_DEVICE void AssignPayload(__gm__ Value* address, KeyType storedKey, Value desired) noexcept
     {
         if constexpr (sizeof(Value) <= 8) {
+            // KeyEqual may match distinct representations. Only the mapped value changes.
+            desired.first = storedKey;
             using PackedType = UintBySizeT<sizeof(Value)>;
             PackedType packedDesired{};
             *reinterpret_cast<Value*>(&packedDesired) = desired;
@@ -249,7 +251,7 @@ public:
         } else {
             if (this->predicate_.EqualTo(this->ExtractKey(desired), this->ExtractKey(*oldSlotPtr)) ==
                 EqualResult::EQUAL) {
-                AssignPayload(address, desired);
+                AssignPayload(address, this->ExtractKey(*oldSlotPtr), desired);
                 return InsertResult::DUPLICATE; // 并发已存在 → 实为 assign
             }
             return InsertResult::FAILED;
@@ -345,7 +347,7 @@ public:
         auto probingIter = probingScheme_.template MakeIterator<bucketSize>(key, storageRef_.Capacity());
         auto const initIdx = *probingIter;
         bool const hasTombstone = !predicate_.IsSentinelValue(this->ExtractKey(erasedSlotValue),
-                                                          this->ExtractKey(emptySlotValue_));
+                                                              this->ExtractKey(emptySlotValue_));
 
         while (true) {
             __gm__ auto* bucketSlotsAddr = tableHandle + *probingIter;
@@ -508,7 +510,7 @@ private:
                     key, this->ExtractKey(slotContent), emptyKey);
                 if (insertFlag == EqualResult::EQUAL) {
                     if constexpr (assign) {
-                        AssignPayload(bucketSlotsAddr + i, value);
+                        AssignPayload(bucketSlotsAddr + i, this->ExtractKey(slotContent), value);
                     }
                     return InsertResult::DUPLICATE;
                 }
