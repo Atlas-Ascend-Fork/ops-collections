@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -88,7 +89,7 @@ class OpenAddressingImpl {
       predicate_{pred}
   {
     emptyValueStorage_.Initialize(reinterpret_cast<ValueType&>(emptyValue), stream);
-    erasedValueStorage_.Initialize(reinterpret_cast<ValueType&>(erasedValue), stream);
+    SetErasedValue(erasedValue, stream);
     if (clearOnConstruction) {
       this->Clear(stream);
     }
@@ -98,6 +99,10 @@ class OpenAddressingImpl {
   void SetErasedValue(Value erasedValue, aclrtStream stream)
   {
     erasedValueStorage_.Initialize(reinterpret_cast<ValueType&>(erasedValue), stream);
+    if constexpr (isPairV<ValueType>) {
+      const auto erased = reinterpret_cast<ValueType&>(erasedValue);
+      needsEraseMarks_ = EqualWrapper<KeyType, KeyEqual>{predicate_}.IsSentinelValue(emptyValue_.first, erased.first);
+    }
   }
 
   SizeType Insert(void *values, Extent valueNum, aclrtStream stream)
@@ -128,7 +133,7 @@ class OpenAddressingImpl {
     auto batchSize = CheckedBatchSize(valueNum, aivCoreNum);
     ioaCounterStorage_.Initialize(0, stream);
     aclco::InsertOrAssign<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)values,
       (uint8_t*)emptyValueStorage_.Data(),
       storage_.Capacity(),
@@ -149,7 +154,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(valueNum, aivCoreNum);
     aclco::InsertOrAssignAsync<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)values,
       (uint8_t*)emptyValueStorage_.Data(),
       storage_.Capacity(),
@@ -164,7 +169,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(valueNum, aivCoreNum);
     aclco::AssignIfAsync<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual, StencilT, Predicate><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)values,
       (uint8_t*)stencil,
       (uint8_t*)emptyValueStorage_.Data(),
@@ -183,7 +188,7 @@ class OpenAddressingImpl {
     auto batchSize = CheckedBatchSize(valueNum, aivCoreNum);
     argStorage_.InitializeZeroAsync(stream);
     aclco::InsertIf<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual, StencilT, Predicate><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)values,
       (uint8_t*)stencil,
       (uint8_t*)emptyValueStorage_.Data(),
@@ -210,7 +215,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(valueNum, aivCoreNum);
     aclco::InsertIfAsync<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual, StencilT, Predicate><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)values,
       (uint8_t*)stencil,
       (uint8_t*)emptyValueStorage_.Data(),
@@ -225,7 +230,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(valueNum, aivCoreNum);
     aclco::InsertAndFindAsync<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)values,
       (uint8_t*)outputFind,
       (uint8_t*)outputInsert,      
@@ -240,9 +245,10 @@ class OpenAddressingImpl {
     if (keys == nullptr) { return keyNum; }
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(keyNum, aivCoreNum);
+    PrepareEraseMarks(stream);
     argStorage_.InitializeZeroAsync(stream);
     aclco::Erase<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)keys,
       (uint8_t*)emptyValueStorage_.Data(),
       (uint8_t*)erasedValueStorage_.Data(),
@@ -266,8 +272,9 @@ class OpenAddressingImpl {
     if (keys == nullptr) { return; }
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(keyNum, aivCoreNum);
+    PrepareEraseMarks(stream);
     aclco::EraseAsync<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)keys,
       (uint8_t*)emptyValueStorage_.Data(),
       (uint8_t*)erasedValueStorage_.Data(),
@@ -285,7 +292,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(keyNum, aivCoreNum);
     aclco::FindIf<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual, StencilT, Predicate><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)keys,
       (uint8_t*)stencil,
       (uint8_t*)outputValues,
@@ -309,7 +316,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(keyNum, aivCoreNum);
     aclco::ContainsIf<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual, StencilT, Predicate><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)keys,
       (uint8_t*)stencil,
       (uint8_t*)outputValues,
@@ -331,7 +338,7 @@ class OpenAddressingImpl {
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     auto batchSize = CheckedBatchSize(keyNum, aivCoreNum);
     aclco::ForEach<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual, CallbackOp><<<aivCoreNum, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)keys,
       (uint8_t*)emptyValueStorage_.Data(),
       storage_.Capacity(),
@@ -436,6 +443,10 @@ class OpenAddressingImpl {
 
   void Clear(aclrtStream stream)
   {
+    if (eraseMarks_) {
+      CheckRetOrThrow(aclrtMemsetAsync(eraseMarks_.get(), storage_.Capacity(), 0, storage_.Capacity(), stream),
+               "StaticMap::Clear::eraseMarks");
+    }
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     if (CanClearSimd() && storage_.Capacity() > aivCoreNum * BLOCK_SIZE * sizeof(ValueType) &&
         ClearSimd((uint8_t*)storage_.Data(), storage_.Capacity() * sizeof(ValueType) / sizeof(uint32_t), stream)) {
@@ -448,6 +459,10 @@ class OpenAddressingImpl {
 
   void ClearAsync(aclrtStream stream) noexcept
   {
+    if (eraseMarks_) {
+      CheckRet(aclrtMemsetAsync(eraseMarks_.get(), storage_.Capacity(), 0, storage_.Capacity(), stream),
+               "StaticMap::Clear::eraseMarks");
+    }
     auto aivCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
     if (CanClearSimd() && storage_.Capacity() > aivCoreNum * BLOCK_SIZE * sizeof(ValueType) &&
         ClearSimd((uint8_t*)storage_.Data(), storage_.Capacity() * sizeof(ValueType) / sizeof(uint32_t), stream)) {
@@ -471,7 +486,7 @@ class OpenAddressingImpl {
       argStorage_.InitializeZeroAsync(stream);
     }
     aclco::Count<KeyType, ValueType, bucketSize, ProbingScheme, KeyEqual><<<blocks, 0, stream>>>(
-      (uint8_t*)storage_.Data(),
+      (uint8_t*)storage_.Data(), eraseMarks_.get(),
       (uint8_t*)keys,
       (uint32_t*)argStorage_.Data(),
       (uint8_t*)emptyValueStorage_.Data(),
@@ -529,6 +544,25 @@ class OpenAddressingImpl {
   }
 
  private:
+  struct EraseMarkDeleter {
+    void operator()(uint8_t* data) const noexcept { DefaultAllocator<uint8_t>{}.Deallocate(data); }
+  };
+
+  // Allocate once before the first default erase, never for an explicit tombstone.
+  void PrepareEraseMarks(aclrtStream stream)
+  {
+    if (!needsEraseMarks_ || eraseMarks_ || storage_.Capacity() == 0) {
+      return;
+    }
+    const auto bytes = storage_.Capacity();
+    std::unique_ptr<uint8_t, EraseMarkDeleter> marks(DefaultAllocator<uint8_t>{}.Allocate(bytes));
+    if (!marks) {
+      throw std::runtime_error("StaticMap::Erase: failed to allocate probe markers");
+    }
+    CheckRetOrThrow(aclrtMemsetAsync(marks.get(), bytes, 0, bytes, stream), "StaticMap::Erase::init markers");
+    eraseMarks_ = std::move(marks);
+  }
+
   static constexpr ProbingScheme const& ValidateInputs(ProbingScheme const& probingScheme, KeyEqual const& pred)
   {
     detail::ValidateDefaultInstance(probingScheme, "ProbingScheme");
@@ -568,6 +602,8 @@ class OpenAddressingImpl {
   ArgStorage<ValueType> erasedValueStorage_;
   ProbingSchemeType probingScheme_;
   StorageType storage_;
+  std::unique_ptr<uint8_t, EraseMarkDeleter> eraseMarks_;
+  bool needsEraseMarks_{false};
   KeyEqual predicate_;
 };
 }

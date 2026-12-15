@@ -303,32 +303,24 @@ public:
     template <typename Value>
     COLLECTION_SIMT_DEVICE Pair<PayloadType, bool> InsertAndFind(Value value)
     {
-        auto const key = this->ExtractKey(value);
-        if (predicate_.IsSentinelValue(key, this->ExtractKey(emptySlotValue_))) {
-            return {ExtractValue(emptySlotValue_), false};
+        const auto verdict = InsertVerdict<false>(value);
+        if (verdict == InsertResult::SUCCESS) {
+            return {ExtractValue(value), true};
         }
-
-        __gm__ Value* tableHandle = storageRef_.Data();
-        SizeType tableSize = storageRef_.Capacity();
-
-        auto probingIter = probingScheme_.template MakeIterator<bucketSize>(key, tableSize);
-        auto const initIdx = *probingIter;
-
-        while (true) {
-            __gm__ Value* bucketSlotsAddr = tableHandle + *probingIter;
-
-            for (size_t i = 0; i < bucketSize; i++) {
-                __gm__ Value* slotPtr = bucketSlotsAddr + i;
-                auto const result = InsertAndFindInSlot(slotPtr, value, key);
-                if (result.second != InsertResult::FAILED) {
-                    return {result.first, result.second == InsertResult::SUCCESS};
+        if (verdict == InsertResult::DUPLICATE) {
+            const auto key = this->ExtractKey(value);
+            if constexpr (sizeof(ValueType) <= sizeof(uint64_t)) {
+                // Packed CAS publishes the key and payload together.
+                return {Find(key), false};
+            } else {
+                auto iter = probingScheme_.template MakeIterator<bucketSize>(key, storageRef_.Capacity());
+                auto* existing = FindExistingSlot(key, iter);
+                if (existing != nullptr) {
+                    return {WaitAndExtractValue(existing), false};
                 }
             }
-            ++probingIter;
-            if (*probingIter == initIdx) {
-                return {ExtractValue(emptySlotValue_), false};
-            }
         }
+        return {ExtractValue(emptySlotValue_), false};
     }
 
     template <typename ProbeKey>
@@ -361,6 +353,9 @@ public:
                     InsertResult result = AttemptInsertStable(bucketSlotsAddr + i, slotContent, erasedSlotValue);
                     switch (result) {
                         case InsertResult::SUCCESS:
+                            if (!hasTombstone) {
+                                storageRef_.MarkErased(*probingIter + i);
+                            }
                             return true;
                         case InsertResult::DUPLICATE:
                             return false;
@@ -369,7 +364,7 @@ public:
                     }
                 }
                 // 仅在配置了墓碑时才空槽早停（此时删除留下的是墓碑、不会触发早停，安全）。
-                if (hasTombstone && eraseFlag == EqualResult::EMPTY) {
+                if (hasTombstone && eraseFlag == EqualResult::EMPTY && !storageRef_.WasErased(*probingIter + i)) {
                     return false;
                 }
             }
@@ -385,10 +380,22 @@ public:
      */
     COLLECTION_SIMT_DEVICE bool Assign(ValueType desired) noexcept
     {
-        __gm__ auto* tableHandle = storageRef_.Data();
         auto const key = this->ExtractKey(desired);
+        auto iter = probingScheme_.template MakeIterator<bucketSize>(key, storageRef_.Capacity());
+        auto* slot = FindExistingSlot(key, iter);
+        if (slot == nullptr) {
+            return false;
+        }
+        slot->second = desired.second;
+        return true;
+    }
+
+    // Reuse a deleted slot only after excluding a duplicate farther along the probe chain.
+    template <typename ProbeKey, typename ProbeIterator>
+    COLLECTION_SIMT_DEVICE Iterator FindExistingSlot(ProbeKey key, ProbeIterator probingIter) noexcept
+    {
+        __gm__ auto* tableHandle = storageRef_.Data();
         auto const emptyKey = this->ExtractKey(emptySlotValue_);
-        auto probingIter = probingScheme_.template MakeIterator<bucketSize>(key, storageRef_.Capacity());
         auto const initIdx = *probingIter;
 
         while (true) {
@@ -397,16 +404,18 @@ public:
                 __gm__ auto* slotAddr = bucketSlotsAddr + i;
                 auto const slotKey = this->ExtractKey(*slotAddr);
                 if (predicate_.IsSentinelValue(slotKey, emptyKey)) {
-                    return false;
+                    if (storageRef_.WasErased(*probingIter + i)) {
+                        continue;
+                    }
+                    return nullptr;
                 }
                 if (predicate_.EqualTo(slotKey, key) == EqualResult::EQUAL) {
-                    slotAddr->second = desired.second;
-                    return true;
+                    return slotAddr;
                 }
             }
             ++probingIter;
             if (*probingIter == initIdx) {
-                return false;
+                return nullptr;
             }
         }
     }
@@ -436,17 +445,12 @@ public:
 
             for (size_t i = 0; i < bucketSize; i++) {
                 auto const slotContent = *(bucketSlotsAddr + i);
-                switch (EqualResult forEachFlag = predicate_.template operator()<IsInsert::NO>(
-                            key, this->ExtractKey(slotContent), this->ExtractKey(emptySlotValue_))) {
-                    case EqualResult::EMPTY: {
-                        return;
-                    }
-                    case EqualResult::EQUAL: {
-                        callback_op(slotContent);
-                        break;
-                    }
-                    default:
-                        continue;
+                const auto match = predicate_.template operator()<IsInsert::NO>(
+                    key, this->ExtractKey(slotContent), this->ExtractKey(emptySlotValue_));
+                if (match == EqualResult::EQUAL) {
+                    callback_op(slotContent);
+                } else if (match == EqualResult::EMPTY && !storageRef_.WasErased(*probingIter + i)) {
+                    return;
                 }
             }
             ++probingIter;
@@ -500,6 +504,16 @@ private:
         __gm__ Value* tableHandle = storageRef_.Data();
         SizeType tableSize = storageRef_.Capacity();
         auto probingIter = probingScheme_.template MakeIterator<bucketSize>(key, tableSize);
+        if (storageRef_.HasEraseMarks()) {
+            auto* existing = FindExistingSlot(key, probingIter);
+            if (existing != nullptr) {
+                if constexpr (assign) {
+                    AssignPayload(existing, value);
+                }
+                return InsertResult::DUPLICATE;
+            }
+        }
+
         auto const initIdx = *probingIter;
 
         while (true) {
@@ -542,30 +556,6 @@ private:
         return ExtractValue(*slotPtr);
     }
 
-    template <typename Value, typename ProbeKey>
-    COLLECTION_SIMT_DEVICE Pair<PayloadType, InsertResult> InsertAndFindInSlot(__gm__ Value* slotPtr, Value value,
-                                                                               ProbeKey key) noexcept
-    {
-        auto const slotContent = *slotPtr;
-        EqualResult findFlag = predicate_.template operator()<IsInsert::YES>(key, this->ExtractKey(slotContent),
-                                                                             this->ExtractKey(emptySlotValue_));
-        if (findFlag == EqualResult::EQUAL) {
-            return {WaitAndExtractValue(slotPtr), InsertResult::DUPLICATE};
-        }
-        if (findFlag != EqualResult::AVAILABLE) {
-            return {ExtractValue(emptySlotValue_), InsertResult::FAILED};
-        }
-
-        InsertResult result = AttemptInsertStable(slotPtr, emptySlotValue_, value);
-        if (result == InsertResult::SUCCESS) {
-            return {ExtractValue(value), result};
-        }
-        if (result == InsertResult::DUPLICATE) {
-            return {WaitAndExtractValue(slotPtr), result};
-        }
-        return {ExtractValue(emptySlotValue_), result};
-    }
-
     template <typename ProbeKey>
     COLLECTION_SIMT_DEVICE Pair<PayloadType, bool> FindAndContains(ProbeKey key) noexcept
     {
@@ -582,6 +572,9 @@ private:
                     // Wide slot: read only the key while probing, fetch the payload once the key matches.
                     auto const slotKey = slotPtr->first;
                     if (predicate_.IsSentinelValue(slotKey, emptyKey)) {
+                        if (storageRef_.WasErased(*probingIter + i)) {
+                            continue;
+                        }
                         return {ExtractValue(emptySlotValue_), false};
                     }
                     if (predicate_.EqualTo(slotKey, key) == EqualResult::EQUAL) {
@@ -592,6 +585,9 @@ private:
                     auto const slotContent = *slotPtr;
                     auto const slotKey = this->ExtractKey(slotContent);
                     if (predicate_.IsSentinelValue(slotKey, emptyKey)) {
+                        if (storageRef_.WasErased(*probingIter + i)) {
+                            continue;
+                        }
                         return {ExtractValue(emptySlotValue_), false};
                     }
                     if (predicate_.EqualTo(slotKey, key) == EqualResult::EQUAL) {

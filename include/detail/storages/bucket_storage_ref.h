@@ -42,7 +42,25 @@ public:
     COLLECTION_SIMT_DEVICE constexpr __gm__ ValueType* Data() const noexcept;
     COLLECTION_SIMT_DEVICE constexpr SizeType NumBuckets() const noexcept;
     COLLECTION_SIMT_DEVICE constexpr SizeType Capacity() const noexcept;
+    // The marker is consulted only while the key is empty. A live key may reuse
+    // the slot without clearing it or racing another writer on the same probe chain.
+    COLLECTION_SIMT_DEVICE void SetEraseMarks(__gm__ uint8_t* marks) noexcept { eraseMarks_ = marks; }
+    COLLECTION_SIMT_DEVICE bool HasEraseMarks() const noexcept { return eraseMarks_ != nullptr; }
+    COLLECTION_SIMT_DEVICE bool WasErased(SizeType i) const noexcept
+    {
+        if (eraseMarks_ == nullptr) {
+            return false;
+        }
+        return eraseMarks_[i] != 0;
+    }
+    COLLECTION_SIMT_DEVICE void MarkErased(SizeType i) noexcept
+    {
+        if (eraseMarks_ != nullptr) {
+            eraseMarks_[i] = 1;
+        }
+    }
 private:
+    __gm__ uint8_t* eraseMarks_{nullptr};
     SizeType capacity_;
     __gm__ ValueType* slots_;
 

@@ -45,7 +45,7 @@ COLLECTION_SIMT_DEVICE void CopyEmptyValue(__gm__ Value* value, __gm__ Value* em
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSimt(
-  __gm__ uint8_t *table, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum, __gm__ uint32_t *insertFailedNum)
 {
   uint32_t addVal = 1;
@@ -61,6 +61,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
     StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
   Predicate pred = {};
@@ -84,7 +85,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSimtAsync(
-  __gm__ uint8_t *table, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -99,6 +100,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
     StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
   Predicate pred = {};
@@ -115,7 +117,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAssignSimt(
-  __gm__ uint8_t *table, __gm__ uint8_t *values, __gm__ uint8_t *emptyValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum, __gm__ uint32_t *failedAndAssignedNum)
 {
   uint32_t addVal = 1;
@@ -129,6 +131,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
   using RefType = StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
 
@@ -156,7 +159,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAssignSimtAsync(
-  __gm__ uint8_t *table, __gm__ uint8_t *values, __gm__ uint8_t *emptyValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -169,6 +172,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
   using RefType = StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
 
@@ -183,7 +187,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
 // assign-only（stencil 条件）：pred(stencil[i]) 为真才执行；key 已存在则更新 value，不存在不插入。
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void AssignIfSimtAsync(
-  __gm__ uint8_t *table, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -196,6 +200,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void AssignIfSim
   using RefType = StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
   Predicate pred = {};
@@ -211,7 +216,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void AssignIfSim
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertAndFindSimtAsync(
-  __gm__ uint8_t *table, __gm__ uint8_t *values, __gm__ uint8_t *outputFind, __gm__ uint8_t *outputInsert,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *outputFind, __gm__ uint8_t *outputInsert,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t valueNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -226,6 +231,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertAndFi
     StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
 
@@ -246,7 +252,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertAndFi
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimt( // 如果传入的对象或结构体只支持传数据，则意味着上层软件设计必须考虑到编译器不支持的问题，设计上将数据和处理函数分开
-  __gm__ uint8_t *table, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
   uint32_t tableSize, uint32_t keyNum, __gm__ uint32_t *eraseFailedNum) // 这些参数待后续编译器支持结构体传参后整合成结构体
 {
   uint32_t addVal = 1;
@@ -262,6 +268,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimt( 
     StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual predicate = {};
   RefType ref(*((__gm__ Value*)emptyValue), predicate, probingScheme, tableRef);
@@ -283,7 +290,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimt( 
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimtAsync( // 如果传入的对象或结构体只支持传数据，则意味着上层软件设计必须考虑到编译器不支持的问题，设计上将数据和处理函数分开
-  __gm__ uint8_t *table, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
   uint32_t tableSize, uint32_t keyNum) // 这些参数待后续编译器支持结构体传参后整合成结构体
 {
   uint32_t addVal = 1;
@@ -299,6 +306,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimtAs
   StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual predicate = {};
   RefType ref(*((__gm__ Value*)emptyValue), predicate, probingScheme, tableRef);
@@ -310,9 +318,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimtAs
   }
 }
 
-template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
+template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate,
+          bool TrackErase>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void FindIfSimt(
-  __gm__ uint8_t *table, __gm__ uint8_t *keys, __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t keyNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -327,6 +336,9 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void FindIfSimt(
   StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  if constexpr (TrackErase) {
+    tableRef.SetEraseMarks(eraseMarks);
+  }
   ProbingSchemeType probingScheme = {};
   KeyEqual predicate = {};
   Predicate pred = {};
@@ -346,9 +358,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void FindIfSimt(
   }
 }
 
-template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
+template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate,
+          bool TrackErase>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ContainsIfSimt(
-  __gm__ uint8_t *table, __gm__ uint8_t *keys, __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t keyNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -363,6 +376,9 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ContainsIfS
   StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  if constexpr (TrackErase) {
+    tableRef.SetEraseMarks(eraseMarks);
+  }
   ProbingSchemeType probingScheme = {};
   KeyEqual predicate = {};
   Predicate pred = {};
@@ -378,7 +394,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ContainsIfS
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename CallbackOp>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ForEachSimt(
-  __gm__ uint8_t *table, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t keyNum, __gm__ uint8_t *callbackArgs)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -393,6 +409,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ForEachSimt
     StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual keyEqual = {};
   CallbackOp callback = CallbackOp(callbackArgs);
@@ -426,7 +443,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(MAX_THREAD_NUM) inline void ClearSimt(
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountSimt(
-  __gm__ uint8_t *table, __gm__ uint8_t *keys, __gm__ uint32_t *outputNum,
+  __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint32_t *outputNum,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t keyNum)
 {
   uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
@@ -446,6 +463,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountSimt(
   StaticMapRef<Key, KeyEqual, ProbingSchemeType, StorageRefType>>::type;
 
   StorageRefType tableRef = StorageRefType(tableSize, (__gm__ Value*)table);
+  tableRef.SetEraseMarks(eraseMarks);
   ProbingSchemeType probingScheme = {};
   KeyEqual predicate = {};
   RefType ref(*((__gm__ Value*)emptyValue), predicate, probingScheme, tableRef);
@@ -584,109 +602,125 @@ __vector__ __global__ __aicore__ void ClearSIMDU32(__gm__ uint8_t *table, __gm__
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
-COLLECTION_AIV_GLOBAL void InsertIf(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void InsertIf(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                          __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
                                                          uint32_t tableSize, uint32_t valueNum,
                                                          __gm__ uint8_t *insertFailedNum)
 {
   AscendC::Simt::VF_CALL<InsertIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, values, stencil, emptyValue, tableSize, valueNum, (__gm__ uint32_t*)insertFailedNum);
+    table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum, (__gm__ uint32_t*)insertFailedNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
-COLLECTION_AIV_GLOBAL void InsertIfAsync(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void InsertIfAsync(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                                __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
                                                                uint32_t tableSize, uint32_t valueNum)
 {
   AscendC::Simt::VF_CALL<InsertIfSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(AscendC::Simt::Dim3{THREAD_NUM_LAUNCH_BOUND},
-    table, values, stencil, emptyValue, tableSize, valueNum);
+    table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
-COLLECTION_AIV_GLOBAL void InsertOrAssign(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void InsertOrAssign(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                                 __gm__ uint8_t *emptyValue,
                                                                 uint32_t tableSize, uint32_t valueNum,
                                                                 __gm__ uint8_t *failedAndAssignedNum)
 {
   AscendC::Simt::VF_CALL<InsertOrAssignSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, values, emptyValue, tableSize, valueNum, (__gm__ uint32_t*)failedAndAssignedNum);
+    table, eraseMarks, values, emptyValue, tableSize, valueNum, (__gm__ uint32_t*)failedAndAssignedNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
-COLLECTION_AIV_GLOBAL void InsertOrAssignAsync(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void InsertOrAssignAsync(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                                       __gm__ uint8_t *emptyValue,
                                                                       uint32_t tableSize, uint32_t valueNum)
 {
   AscendC::Simt::VF_CALL<InsertOrAssignSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, values, emptyValue, tableSize, valueNum);
+    table, eraseMarks, values, emptyValue, tableSize, valueNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
-COLLECTION_AIV_GLOBAL void AssignIfAsync(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void AssignIfAsync(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                                 __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
                                                                 uint32_t tableSize, uint32_t valueNum)
 {
   AscendC::Simt::VF_CALL<AssignIfSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(
-    AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, table, values, stencil, emptyValue, tableSize, valueNum);
+    AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
-COLLECTION_AIV_GLOBAL void InsertAndFindAsync(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void InsertAndFindAsync(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                          __gm__ uint8_t *outputFind, __gm__ uint8_t *outputInsert,
                                                          __gm__ uint8_t *emptyValue, uint32_t tableSize,
                                                          uint32_t valueNum)
 {
   AscendC::Simt::VF_CALL<InsertAndFindSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, values, outputFind, outputInsert, emptyValue, tableSize, valueNum);
+    table, eraseMarks, values, outputFind, outputInsert, emptyValue, tableSize, valueNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
-COLLECTION_AIV_GLOBAL void Erase(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void Erase(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                       __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
                                                       uint32_t tableSize, uint32_t valueNum,
                                                       __gm__ uint8_t *eraseFailedNum)
 {
   AscendC::Simt::VF_CALL<EraseSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, values, emptyValue, erasedValue, tableSize, valueNum, (__gm__ uint32_t*)eraseFailedNum);
+    table, eraseMarks, values, emptyValue, erasedValue, tableSize, valueNum, (__gm__ uint32_t*)eraseFailedNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
-COLLECTION_AIV_GLOBAL void EraseAsync(__gm__ uint8_t *table, __gm__ uint8_t *values,
+COLLECTION_AIV_GLOBAL void EraseAsync(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values,
                                                       __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
                                                       uint32_t tableSize, uint32_t valueNum)
 {
   AscendC::Simt::VF_CALL<EraseSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, values, emptyValue, erasedValue, tableSize, valueNum);
+    table, eraseMarks, values, emptyValue, erasedValue, tableSize, valueNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
-COLLECTION_AIV_GLOBAL void FindIf(__gm__ uint8_t *table, __gm__ uint8_t *keys,
+COLLECTION_AIV_GLOBAL void FindIf(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys,
                                                        __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
                                                        __gm__ uint8_t *emptyValue,
                                                        uint32_t tableSize, uint32_t keyNum)
 {
-  AscendC::Simt::VF_CALL<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
+  // Keep marker loads out of the SIMT probe loop until the first default erase.
+  if (eraseMarks == nullptr) {
+    AscendC::Simt::VF_CALL<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, false>>(
+      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+      table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
+  } else {
+    AscendC::Simt::VF_CALL<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, true>>(
+      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+      table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
+  }
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename StencilT, typename Predicate>
-COLLECTION_AIV_GLOBAL void ContainsIf(__gm__ uint8_t *table, __gm__ uint8_t *keys,
+COLLECTION_AIV_GLOBAL void ContainsIf(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys,
                                                            __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
                                                            __gm__ uint8_t *emptyValue,
                                                            uint32_t tableSize, uint32_t keyNum)
 {
-  AscendC::Simt::VF_CALL<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
+  // Keep marker loads out of the SIMT probe loop until the first default erase.
+  if (eraseMarks == nullptr) {
+    AscendC::Simt::VF_CALL<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, false>>(
+      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+      table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
+  } else {
+    AscendC::Simt::VF_CALL<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, true>>(
+      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+      table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
+  }
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual, typename CallbackOp>
-COLLECTION_AIV_GLOBAL void ForEach(__gm__ uint8_t *table, __gm__ uint8_t *keys,
+COLLECTION_AIV_GLOBAL void ForEach(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys,
                                                         __gm__ uint8_t *emptyValue,
                                                         uint32_t tableSize, uint32_t keyNum,
                                                         __gm__ uint8_t *callbackArgs)
 {
   AscendC::Simt::VF_CALL<ForEachSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, CallbackOp>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
-    table, keys, emptyValue, tableSize, keyNum, callbackArgs);
+    table, eraseMarks, keys, emptyValue, tableSize, keyNum, callbackArgs);
 }
 
 template <typename Value>
@@ -698,11 +732,11 @@ COLLECTION_AIV_GLOBAL void Clear(__gm__ uint8_t *table, uint32_t tableSize,
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
-COLLECTION_AIV_GLOBAL void Count(__gm__ uint8_t *table, __gm__ uint8_t *keys,
+COLLECTION_AIV_GLOBAL void Count(__gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys,
                                                        __gm__ uint32_t *outputNum, __gm__ uint8_t *emptyValue,
                                                        uint32_t tableSize, uint32_t keyNum)
 {
   AscendC::Simt::VF_CALL<CountSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{COUNT_THREAD_NUM},
-    table, keys, outputNum, emptyValue, tableSize, keyNum);
+    table, eraseMarks, keys, outputNum, emptyValue, tableSize, keyNum);
 }
 }
