@@ -40,7 +40,7 @@ struct PaddedKey {
 static_assert(sizeof(PaddedKey) == 4 && !std::has_unique_object_representations_v<PaddedKey>);
 struct PaddedEqual {
   uint8_t mask;
-  COLLECTION_HOST_DEVICE bool operator()(PaddedKey lhs, PaddedKey rhs) const noexcept
+  COLLECTION_HOST_DEVICE constexpr bool operator()(PaddedKey lhs, PaddedKey rhs) const noexcept
   {
     return (lhs.a & mask) == (rhs.a & mask) && lhs.b == rhs.b;
   }

@@ -72,8 +72,11 @@ function(ensure_croaring_file FILE_NAME EXPECTED_SHA256)
     set(DOWNLOAD_PATH "${FILE_PATH}.${DOWNLOAD_ID}.tmp")
     set(DOWNLOAD_VERIFIED FALSE)
     foreach(FILE_URL ${FILE_URLS})
+      message(STATUS "Trying ${FILE_URL}")
       file(DOWNLOAD "${FILE_URL}" "${DOWNLOAD_PATH}"
         STATUS DOWNLOAD_STATUS
+        INACTIVITY_TIMEOUT 15
+        TIMEOUT 60
         TLS_VERIFY ON
       )
       list(GET DOWNLOAD_STATUS 0 DOWNLOAD_CODE)

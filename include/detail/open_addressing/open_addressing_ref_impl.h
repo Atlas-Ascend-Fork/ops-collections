@@ -508,7 +508,7 @@ private:
             auto* existing = FindExistingSlot(key, probingIter);
             if (existing != nullptr) {
                 if constexpr (assign) {
-                    AssignPayload(existing, value);
+                    AssignPayload(existing, this->ExtractKey(*existing), value);
                 }
                 return InsertResult::DUPLICATE;
             }
