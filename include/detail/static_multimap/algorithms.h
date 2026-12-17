@@ -15,7 +15,7 @@ COLLECTION_SIMT_DEVICE uint64_t InclusiveWarpSum(uint64_t sum, uint32_t lane)
 {
     constexpr uint32_t WARP = 32;
     for (uint32_t delta = 1; delta < WARP; delta *= 2) {
-        auto previous = AscendC::Simt::WarpShflUpSync(sum, delta, WARP);
+        auto previous = asc_shfl_up(sum, delta, static_cast<int32_t>(WARP));
         if (lane >= delta) {
             sum += previous;
         }

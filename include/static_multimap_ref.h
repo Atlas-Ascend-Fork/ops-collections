@@ -16,6 +16,7 @@
 #include "kernel_operator.h"
 #include "macros.h"
 #include "pair.h"
+#include "simt_api/asc_simt.h"
 
 namespace aclco {
 
@@ -77,14 +78,14 @@ struct StaticMultimapRef {
         uint32_t limit = uint32_t(capacity);
         auto entry = (uint64_t(Tag(key)) << 32) | uint32_t(index + 1);
         // Preload the first slot to avoid a failed atomic write inside the probe loop.
-        if (indices[start] == 0 && AscendC::Simt::AtomicCas(indices + start, uint64_t(0), entry) == 0) {
+        if (indices[start] == 0 && asc_atomic_cas(indices + start, uint64_t(0), entry) == 0) {
             return true;
         }
         uint32_t slot = start;
         uint32_t i = 0;
         uint32_t step = 0;
         while (i < limit) {
-            if (indices[slot] == 0 && AscendC::Simt::AtomicCas(indices + slot, uint64_t(0), entry) == 0) {
+            if (indices[slot] == 0 && asc_atomic_cas(indices + slot, uint64_t(0), entry) == 0) {
                 return true;
             }
             ++i;
@@ -280,11 +281,11 @@ struct StaticMultimapRef {
             // A stale empty read can only cause an extra CAS attempt.
             if (slots[slot].first == emptyKey) {
                 if constexpr (sizeof(Pair<Key, Value>) == sizeof(uint64_t)) {
-                    if (AscendC::Simt::AtomicCas(reinterpret_cast<__gm__ uint64_t*>(slots + slot), expectedBits,
-                                                 desiredBits) == expectedBits) {
+                    if (asc_atomic_cas(reinterpret_cast<__gm__ uint64_t*>(slots + slot), expectedBits,
+                                       desiredBits) == expectedBits) {
                         return true;
                     }
-                } else if (AscendC::Simt::AtomicCas(&slots[slot].first, emptyKey, key) == emptyKey) {
+                } else if (asc_atomic_cas(&slots[slot].first, emptyKey, key) == emptyKey) {
                     slots[slot].second = value;
                     return true;
                 }

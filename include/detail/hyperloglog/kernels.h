@@ -10,6 +10,7 @@
 #pragma once
 #include "hyperloglog_ref.h"
 #include "detail/hyperloglog/hash.h"
+#include "simt_api/asc_simt.h"
 #include "simt_api/device_sync_functions.h"
 
 namespace aclco::detail::hyperloglog {
@@ -18,11 +19,11 @@ constexpr std::uint32_t bins = 65;
 constexpr AscendC::SyncAllConfig mte3ToMte2Sync = {PIPE_MTE3, PIPE_MTE2};
 COLLECTION_SIMT_DEVICE std::uint64_t ThreadIndex()
 {
-    return static_cast<std::uint64_t>(AscendC::Simt::GetBlockIdx()) * threads + AscendC::Simt::GetThreadIdx();
+    return static_cast<std::uint64_t>(blockIdx.x) * threads + threadIdx.x;
 }
 COLLECTION_SIMT_DEVICE std::uint64_t ThreadStride()
 {
-    return static_cast<std::uint64_t>(AscendC::Simt::GetBlockNum()) * threads;
+    return static_cast<std::uint64_t>(gridDim.x) * threads;
 }
 COLLECTION_SIMT_VF LAUNCH_BOUND(threads) inline void ClearSimt(__gm__ std::uint32_t* words, std::uint32_t count)
 {
@@ -32,7 +33,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(threads) inline void ClearSimt(__gm__ std::uint3
 template <int = 0>
 COLLECTION_AIV_GLOBAL void ClearKernel(__gm__ std::uint32_t* words, std::uint32_t count)
 {
-    AscendC::Simt::VF_CALL<ClearSimt>(AscendC::Simt::Dim3{threads}, words, count);
+    asc_vf_call<ClearSimt>(dim3{threads}, words, count);
 }
 template <class Key>
 COLLECTION_SIMT_VF LAUNCH_BOUND(threads) inline void AddSimt(__gm__ std::uint32_t* words, __gm__ Key* keys,
@@ -48,7 +49,7 @@ template <class Key>
 COLLECTION_AIV_GLOBAL void AddKernel(__gm__ std::uint32_t* words, __gm__ Key* keys, std::uint64_t count,
                                      std::uint32_t precision)
 {
-    AscendC::Simt::VF_CALL<AddSimt<Key>>(AscendC::Simt::Dim3{threads}, words, keys, count, precision);
+    asc_vf_call<AddSimt<Key>>(dim3{threads}, words, keys, count, precision);
 }
 // Each rank is at most 52. Setting each byte's high bit prevents cross-byte
 // borrows; its subtraction result selects the larger of the two original bytes.
@@ -69,14 +70,14 @@ template <int = 0>
 COLLECTION_AIV_GLOBAL void MergeKernel(__gm__ std::uint32_t* words, __gm__ std::uint32_t const* other,
                                        std::uint32_t count)
 {
-    AscendC::Simt::VF_CALL<MergeSimt>(AscendC::Simt::Dim3{threads}, words, other, count);
+    asc_vf_call<MergeSimt>(dim3{threads}, words, other, count);
 }
 COLLECTION_SIMT_VF LAUNCH_BOUND(threads) inline void HistogramSimt(__gm__ std::uint32_t const* words,
                                                                    __gm__ std::uint32_t* output,
                                                                    __ubuf__ std::uint32_t* counts,
                                                                    std::uint32_t wordCount)
 {
-    auto const lane = AscendC::Simt::GetThreadIdx();
+    auto const lane = threadIdx.x;
     if (lane < bins)
         counts[lane] = 0;
     asc_syncthreads();
@@ -88,14 +89,14 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(threads) inline void HistogramSimt(__gm__ std::u
     }
     asc_syncthreads();
     if (lane < bins)
-        output[AscendC::Simt::GetBlockIdx() * bins + lane] = counts[lane];
+        output[blockIdx.x * bins + lane] = counts[lane];
 }
 template <int = 0>
 COLLECTION_AIV_GLOBAL void HistogramKernel(__gm__ std::uint32_t const* words, __gm__ std::uint32_t* output,
                                            std::uint32_t wordCount)
 {
     __ubuf__ std::uint32_t counts[96];
-    AscendC::Simt::VF_CALL<HistogramSimt>(AscendC::Simt::Dim3{threads}, words, output, counts, wordCount);
+    asc_vf_call<HistogramSimt>(dim3{threads}, words, output, counts, wordCount);
 }
 
 // One private sketch per core avoids fine-grained GM atomics during the input scan.
@@ -175,20 +176,20 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(privateThreads) inline void PrivateAddSimt(__gm_
     constexpr unsigned precision = Precision;
     constexpr unsigned bits = PackedRankBits<PackedRanks>();
     constexpr unsigned mask = 0xffffffffU >> (32U - bits);
-    auto const lane = AscendC::Simt::GetThreadIdx();
+    auto const lane = threadIdx.x;
     auto const m = 1U << precision;
     auto const localWords = (m + PackedRanks - 1) / PackedRanks;
     for (std::uint32_t i = lane; i < localWords; i += privateThreads)
         local[i] = 0;
     asc_syncthreads();
-    auto const stride = static_cast<std::uint32_t>(AscendC::Simt::GetBlockNum()) * privateThreads;
-    for (std::uint32_t i = static_cast<std::uint32_t>(AscendC::Simt::GetBlockIdx()) * privateThreads + lane; i < count;
+    auto const stride = static_cast<std::uint32_t>(gridDim.x) * privateThreads;
+    for (std::uint32_t i = static_cast<std::uint32_t>(blockIdx.x) * privateThreads + lane; i < count;
          i += stride) {
         Key const key = keys[i];
         UpdateLocal<Key, PackedRanks, Precision>(key, local);
     }
     asc_syncthreads();
-    auto* output = sketches + static_cast<std::uint64_t>(AscendC::Simt::GetBlockIdx()) * (m / 4);
+    auto* output = sketches + static_cast<std::uint64_t>(blockIdx.x) * (m / 4);
     for (std::uint32_t i = lane; i < m / 4; i += privateThreads) {
         std::uint32_t word = 0;
         for (unsigned j = 0; j < 4; ++j) {
@@ -203,7 +204,7 @@ template <class Key, unsigned PackedRanks, unsigned Precision>
 COLLECTION_AIV_GLOBAL void PrivateAddKernel(__gm__ Key const* keys, __gm__ std::uint32_t* sketches, std::uint32_t count)
 {
     auto* local = reinterpret_cast<__ubuf__ std::uint32_t*>(get_imm(0));
-    AscendC::Simt::VF_CALL<PrivateAddSimt<Key, PackedRanks, Precision>>(AscendC::Simt::Dim3{privateThreads}, keys,
+    asc_vf_call<PrivateAddSimt<Key, PackedRanks, Precision>>(dim3{privateThreads}, keys,
                                                                         sketches, local, count);
 }
 
@@ -212,7 +213,7 @@ template <unsigned PackedRanks, unsigned Precision>
 COLLECTION_SIMT_VF LAUNCH_BOUND(tiledThreads) inline void InitLocalSimt(__ubuf__ std::uint32_t* local)
 {
     constexpr unsigned size = ((1U << Precision) + PackedRanks - 1) / PackedRanks;
-    for (unsigned i = AscendC::Simt::GetThreadIdx(); i < size; i += tiledThreads)
+    for (unsigned i = threadIdx.x; i < size; i += tiledThreads)
         local[i] = 0;
 }
 template <unsigned Precision>
@@ -220,7 +221,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(tiledThreads) inline void InitLocalFromPackedSim
                                                                                   __gm__ std::uint32_t const* packed)
 {
     constexpr unsigned words = (1U << Precision) / 4;
-    for (unsigned i = AscendC::Simt::GetThreadIdx(); i < words; i += tiledThreads) {
+    for (unsigned i = threadIdx.x; i < words; i += tiledThreads) {
         auto const word = packed[i];
         local[4 * i] = word & 0xffU;
         local[4 * i + 1] = (word >> 8) & 0xffU;
@@ -232,7 +233,7 @@ template <class Key, unsigned PackedRanks, unsigned Precision>
 COLLECTION_SIMT_VF LAUNCH_BOUND(tiledThreads) inline void AddTileSimt(__ubuf__ Key const* keys,
                                                                       __ubuf__ std::uint32_t* local, unsigned count)
 {
-    for (unsigned i = AscendC::Simt::GetThreadIdx(); i < count; i += tiledThreads) {
+    for (unsigned i = threadIdx.x; i < count; i += tiledThreads) {
         Key const key = keys[i];
         UpdateLocal<Key, PackedRanks, Precision>(key, local);
     }
@@ -244,8 +245,8 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(tiledThreads) inline void WriteLocalSimt(__ubuf_
     constexpr unsigned bits = PackedRankBits<PackedRanks>();
     constexpr unsigned mask = 0xffffffffU >> (32U - bits);
     constexpr unsigned m = 1U << Precision;
-    auto* output = sketches + static_cast<std::uint64_t>(AscendC::Simt::GetBlockIdx()) * (m / 4);
-    for (unsigned i = AscendC::Simt::GetThreadIdx(); i < m / 4; i += tiledThreads) {
+    auto* output = sketches + static_cast<std::uint64_t>(blockIdx.x) * (m / 4);
+    for (unsigned i = threadIdx.x; i < m / 4; i += tiledThreads) {
         unsigned word = 0;
         for (unsigned j = 0; j < 4; ++j) {
             unsigned index = 4 * i + j;
@@ -289,16 +290,16 @@ __aicore__ inline AscendC::LocalTensor<std::uint32_t> PrepareTiledSketch(
     auto* local = reinterpret_cast<__ubuf__ std::uint32_t*>(sketchTensor.GetPhyAddr());
     if constexpr (Precision == 15) {
         if (initialSketch) {
-            AscendC::Simt::VF_CALL<InitLocalFromPackedSimt<Precision>>(AscendC::Simt::Dim3{tiledThreads}, local,
+            asc_vf_call<InitLocalFromPackedSimt<Precision>>(dim3{tiledThreads}, local,
                                                                        initialSketch);
         } else {
-            AscendC::Simt::VF_CALL<InitLocalSimt<PackedRanks, Precision>>(AscendC::Simt::Dim3{tiledThreads}, local);
+            asc_vf_call<InitLocalSimt<PackedRanks, Precision>>(dim3{tiledThreads}, local);
         }
     } else if constexpr (Precision == 16 || Precision == 17) {
         if (!initialSketch)
-            AscendC::Simt::VF_CALL<InitLocalSimt<PackedRanks, Precision>>(AscendC::Simt::Dim3{tiledThreads}, local);
+            asc_vf_call<InitLocalSimt<PackedRanks, Precision>>(dim3{tiledThreads}, local);
     } else {
-        AscendC::Simt::VF_CALL<InitLocalSimt<PackedRanks, Precision>>(AscendC::Simt::Dim3{tiledThreads}, local);
+        asc_vf_call<InitLocalSimt<PackedRanks, Precision>>(dim3{tiledThreads}, local);
     }
     return sketchTensor;
 }
@@ -316,7 +317,7 @@ __aicore__ inline void AddTiles(AscendC::TQue<AscendC::TPosition::VECIN, 2>& inp
         auto tensor = inputQueue.DeQue<Key>();
         auto* input = reinterpret_cast<__ubuf__ Key*>(tensor.GetPhyAddr());
         unsigned size = end - offset < tileSize ? end - offset : tileSize;
-        AscendC::Simt::VF_CALL<AddTileSimt<Key, PackedRanks, Precision>>(AscendC::Simt::Dim3{tiledThreads}, input,
+        asc_vf_call<AddTileSimt<Key, PackedRanks, Precision>>(dim3{tiledThreads}, input,
                                                                          local, size);
         inputQueue.FreeTensor(tensor);
     }
@@ -352,7 +353,7 @@ COLLECTION_AIV_GLOBAL void TiledAddKernel(__gm__ Key const* keys, __gm__ std::ui
     unsigned end = begin + chunk < count ? begin + chunk : count;
     AddTiles<Key, PackedRanks, Precision>(inputQueue, global, local, begin, end);
     AscendC::PipeBarrier<PIPE_V>();
-    AscendC::Simt::VF_CALL<WriteLocalSimt<PackedRanks, Precision>>(AscendC::Simt::Dim3{tiledThreads}, local, sketches);
+    asc_vf_call<WriteLocalSimt<PackedRanks, Precision>>(dim3{tiledThreads}, local, sketches);
     if constexpr (Precision == 16 || Precision == 17)
         initialQueue.FreeTensor(sketchTensor);
 }
@@ -361,7 +362,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(threads) inline void ReduceSketchesSimt(__gm__ s
                                                                         __ubuf__ std::uint32_t const* sketches,
                                                                         unsigned activeWords, unsigned sketchCount)
 {
-    for (unsigned i = AscendC::Simt::GetThreadIdx(); i < activeWords; i += threads) {
+    for (unsigned i = threadIdx.x; i < activeWords; i += threads) {
         auto result = words[i];
         for (unsigned c = 0; c < sketchCount; ++c)
             result = MaxPackedRanks(result, sketches[c * activeWords + i]);
@@ -389,7 +390,7 @@ COLLECTION_AIV_GLOBAL void ReduceSketchesKernel(__gm__ std::uint32_t* words, __g
         inputQueue.EnQue(tensor);
         tensor = inputQueue.DeQue<unsigned>();
         auto* local = reinterpret_cast<__ubuf__ unsigned*>(tensor.GetPhyAddr());
-        AscendC::Simt::VF_CALL<ReduceSketchesSimt>(AscendC::Simt::Dim3{threads}, words + start, local, size,
+        asc_vf_call<ReduceSketchesSimt>(dim3{threads}, words + start, local, size,
                                                    sketchCount);
         inputQueue.FreeTensor(tensor);
     }
@@ -477,7 +478,7 @@ COLLECTION_AIV_GLOBAL void FusedP16AddKernel(__gm__ Key const* keys, __gm__ std:
     auto* local = reinterpret_cast<__ubuf__ std::uint32_t*>(sketchTensor.GetPhyAddr());
     auto const vectorToMte3 = pipe.FetchEventID(AscendC::HardEvent::V_MTE3);
     auto const mte2ToVector = pipe.FetchEventID(AscendC::HardEvent::MTE2_V);
-    AscendC::Simt::VF_CALL<InitLocalSimt<packedRanks, precision>>(AscendC::Simt::Dim3{tiledThreads}, local);
+    asc_vf_call<InitLocalSimt<packedRanks, precision>>(dim3{tiledThreads}, local);
 
     AscendC::GlobalTensor<Key> globalKeys;
     globalKeys.SetGlobalBuffer(const_cast<__gm__ Key*>(keys), count);

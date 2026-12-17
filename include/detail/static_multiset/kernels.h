@@ -29,7 +29,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ClearSimt(__gm__ Key* table
 template <typename Key>
 COLLECTION_AIV_GLOBAL void ClearKernel(GM_ADDR table, GM_ADDR counts, uint64_t capacity, Key empty)
 {
-    AscendC::Simt::VF_CALL<ClearSimt<Key>>(AscendC::Simt::Dim3{THREADS}, (__gm__ Key*)table, (__gm__ uint64_t*)counts,
+    asc_vf_call<ClearSimt<Key>>(dim3{THREADS}, (__gm__ Key*)table, (__gm__ uint64_t*)counts,
                                            capacity, empty);
 }
 
@@ -39,7 +39,7 @@ COLLECTION_SIMT_DEVICE void InsertOne(Key key, Key empty, __gm__ Key* table, __g
 {
     if (direct) {
         uint64_t slot = StaticMultisetRef<Key>::Encode(key) - base;
-        AscendC::Simt::AtomicAdd(counts + slot * StaticMultisetRef<Key>::COUNT_STRIDE, uint64_t{1});
+        asc_atomic_add(counts + slot * StaticMultisetRef<Key>::COUNT_STRIDE, uint64_t{1});
         return;
     }
     uint64_t slot = StaticMultisetRef<Key>::Hash(key) & (tableCapacity - 1);
@@ -49,7 +49,7 @@ COLLECTION_SIMT_DEVICE void InsertOne(Key key, Key empty, __gm__ Key* table, __g
             return;
         }
         if (old == key) {
-            AscendC::Simt::AtomicAdd(counts + slot * StaticMultisetRef<Key>::COUNT_STRIDE, uint64_t{1});
+            asc_atomic_add(counts + slot * StaticMultisetRef<Key>::COUNT_STRIDE, uint64_t{1});
             return;
         }
         if (++slot == tableCapacity) {
@@ -86,8 +86,8 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void InsertSimt(__gm__ Key* keys
         }
         return;
     }
-    uint64_t id = ThreadId() / 32, lane = AscendC::Simt::GetThreadIdx() % 32;
-    uint64_t offset = work[id] + work[BLOCK_PREFIX + AscendC::Simt::GetBlockIdx()];
+    uint64_t id = ThreadId() / 32, lane = threadIdx.x % 32;
+    uint64_t offset = work[id] + work[BLOCK_PREFIX + blockIdx.x];
     uint64_t end = Begin(n, id + 1);
     for (uint64_t tile = Begin(n, id); tile < end; tile += 32) {
         uint64_t i = tile + lane;
@@ -98,7 +98,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void InsertSimt(__gm__ Key* keys
         }
         uint64_t prefix = selected ? 1 : 0;
         for (uint32_t delta = 1; delta < 32; delta <<= 1) {
-            uint64_t previous = AscendC::Simt::WarpShflUpSync(prefix, delta);
+            uint64_t previous = asc_shfl_up(prefix, delta);
             if (lane >= delta) {
                 prefix += previous;
             }
@@ -108,7 +108,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void InsertSimt(__gm__ Key* keys
             ordered[size + position] = key;
             InsertOne(key, empty, table, counts, tableCapacity, direct, base);
         }
-        offset += AscendC::Simt::WarpShflSync(prefix, 31);
+        offset += asc_shfl(prefix, 31);
     }
 }
 template <typename Key, typename Stencil, typename Predicate, bool Conditional>
@@ -116,8 +116,8 @@ COLLECTION_AIV_GLOBAL void InsertKernel(GM_ADDR keys, GM_ADDR stencil, uint64_t 
                                         GM_ADDR counts, GM_ADDR ordered, uint64_t capacity, uint64_t tableCapacity,
                                         uint64_t size, GM_ADDR work, Predicate pred, bool direct, uint64_t base)
 {
-    AscendC::Simt::VF_CALL<InsertSimt<Key, Stencil, Predicate, Conditional>>(
-        AscendC::Simt::Dim3{THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ Key*)table,
+    asc_vf_call<InsertSimt<Key, Stencil, Predicate, Conditional>>(
+        dim3{THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ Key*)table,
         (__gm__ uint64_t*)counts, (__gm__ Key*)ordered, capacity, tableCapacity, size, (__gm__ uint64_t*)work, pred,
         direct, base);
 }
@@ -135,7 +135,7 @@ template <typename Key>
 COLLECTION_AIV_GLOBAL void RebuildKernel(GM_ADDR ordered, uint64_t size, Key empty, GM_ADDR table, GM_ADDR counts,
                                          uint64_t capacity)
 {
-    AscendC::Simt::VF_CALL<RebuildSimt<Key>>(AscendC::Simt::Dim3{THREADS}, (__gm__ Key*)ordered, size, empty,
+    asc_vf_call<RebuildSimt<Key>>(dim3{THREADS}, (__gm__ Key*)ordered, size, empty,
                                              (__gm__ Key*)table, (__gm__ uint64_t*)counts, capacity);
 }
 
@@ -150,7 +150,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void MaterializeIntervalSimt(__g
 template <typename Key>
 COLLECTION_AIV_GLOBAL void MaterializeIntervalKernel(GM_ADDR counts, uint64_t length, uint64_t count)
 {
-    AscendC::Simt::VF_CALL<MaterializeIntervalSimt>(AscendC::Simt::Dim3{THREADS}, (__gm__ uint64_t*)counts, length,
+    asc_vf_call<MaterializeIntervalSimt>(dim3{THREADS}, (__gm__ uint64_t*)counts, length,
                                                     count);
 }
 
@@ -164,7 +164,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(QUERY_THREADS) inline void QuerySimt(__gm__ Key*
                                                                      uint64_t uniformLength)
 {
     StaticMultisetRef<Key> ref(table, counts, capacity, empty, direct, base, uniformCount, uniformLength);
-    for (uint64_t i = ThreadId(); i < n; i += AscendC::Simt::GetBlockNum() * AscendC::Simt::GetThreadNum()) {
+    for (uint64_t i = ThreadId(); i < n; i += gridDim.x * blockDim.x) {
         bool selected = true;
         if constexpr (Conditional) {
             selected = pred(stencil[i]);
@@ -191,8 +191,8 @@ COLLECTION_AIV_GLOBAL void QueryKernel(GM_ADDR keys, GM_ADDR stencil, uint64_t n
                                        GM_ADDR counts, uint64_t capacity, GM_ADDR output, Predicate pred, bool direct,
                                        uint64_t base, uint64_t uniformCount, uint64_t uniformLength)
 {
-    AscendC::Simt::VF_CALL<QuerySimt<Key, Stencil, Predicate, Conditional, Mode>>(
-        AscendC::Simt::Dim3{QUERY_THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ Key*)table,
+    asc_vf_call<QuerySimt<Key, Stencil, Predicate, Conditional, Mode>>(
+        dim3{QUERY_THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ Key*)table,
         (__gm__ uint64_t*)counts, capacity, (__gm__ uint8_t*)output, pred, direct, base, uniformCount, uniformLength);
 }
 
@@ -205,15 +205,15 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(QUERY_THREADS) inline void CountSimt(__gm__ Key*
 {
     StaticMultisetRef<Key> ref(table, counts, capacity, empty, direct, base, uniformCount, uniformLength);
     uint64_t sum = 0;
-    for (uint64_t i = ThreadId(); i < n; i += AscendC::Simt::GetBlockNum() * AscendC::Simt::GetThreadNum()) {
+    for (uint64_t i = ThreadId(); i < n; i += gridDim.x * blockDim.x) {
         sum += ref.Count(keys[i]);
     }
     for (uint32_t delta = 16; delta > 0; delta >>= 1) {
-        sum += AscendC::Simt::WarpShflDownSync(sum, delta);
+        sum += asc_shfl_down(sum, delta);
     }
-    if ((AscendC::Simt::GetThreadIdx() % 32) == 0) {
-        auto warp = AscendC::Simt::GetBlockIdx() * (QUERY_THREADS / 32)
-                  + AscendC::Simt::GetThreadIdx() / 32;
+    if ((threadIdx.x % 32) == 0) {
+        auto warp = blockIdx.x * (QUERY_THREADS / 32)
+                  + threadIdx.x / 32;
         total[warp] = sum;
     }
 }
@@ -222,7 +222,7 @@ COLLECTION_AIV_GLOBAL void CountKernel(GM_ADDR keys, uint64_t n, Key empty, GM_A
                                        uint64_t capacity, GM_ADDR total, bool direct, uint64_t base,
                                        uint64_t uniformCount, uint64_t uniformLength)
 {
-    AscendC::Simt::VF_CALL<CountSimt<Key>>(AscendC::Simt::Dim3{QUERY_THREADS}, (__gm__ Key*)keys, n, empty,
+    asc_vf_call<CountSimt<Key>>(dim3{QUERY_THREADS}, (__gm__ Key*)keys, n, empty,
                                            (__gm__ Key*)table, (__gm__ uint64_t*)counts, capacity,
                                            (__gm__ uint64_t*)total, direct, base, uniformCount, uniformLength);
 }
@@ -233,13 +233,13 @@ inline void CountFinalizeSimt(__gm__ uint64_t* partial,
                               __gm__ uint64_t* total,
                               uint32_t warps)
 {
-    uint32_t lane = AscendC::Simt::GetThreadIdx();
+    uint32_t lane = threadIdx.x;
     uint64_t sum = 0;
     for (uint32_t i = lane; i < warps; i += 32) {
         sum += partial[i];
     }
     for (uint32_t delta = 16; delta > 0; delta >>= 1) {
-        sum += AscendC::Simt::WarpShflDownSync(sum, delta);
+        sum += asc_shfl_down(sum, delta);
     }
     if (lane == 0) {
         total[0] = sum;
@@ -249,8 +249,8 @@ inline void CountFinalizeSimt(__gm__ uint64_t* partial,
 COLLECTION_AIV_GLOBAL void CountFinalizeKernel(
     GM_ADDR partial, GM_ADDR total, uint32_t warps)
 {
-    AscendC::Simt::VF_CALL<CountFinalizeSimt>(
-        AscendC::Simt::Dim3{32},
+    asc_vf_call<CountFinalizeSimt>(
+        dim3{32},
         (__gm__ uint64_t*)partial,
         (__gm__ uint64_t*)total, warps);
 }
@@ -258,7 +258,7 @@ COLLECTION_AIV_GLOBAL void CountFinalizeKernel(
 COLLECTION_SIMT_DEVICE uint64_t InclusiveWarpSum(uint64_t prefix, uint64_t lane)
 {
     for (uint32_t delta = 1; delta < 32; delta <<= 1) {
-        uint64_t previous = AscendC::Simt::WarpShflUpSync(prefix, delta);
+        uint64_t previous = asc_shfl_up(prefix, delta);
         if (lane >= delta) {
             prefix += previous;
         }
@@ -274,10 +274,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveSimt(__gm__ Key* ke
                                                                   uint64_t base, uint64_t uniformCount,
                                                                   uint64_t uniformLength)
 {
-    uint64_t id = ThreadId() / 32, lane = AscendC::Simt::GetThreadIdx() % 32;
+    uint64_t id = ThreadId() / 32, lane = threadIdx.x % 32;
     uint64_t offset = 0;
     if constexpr (Write) {
-        offset = work[id] + work[BLOCK_PREFIX + AscendC::Simt::GetBlockIdx()];
+        offset = work[id] + work[BLOCK_PREFIX + blockIdx.x];
     }
     StaticMultisetRef<Key> ref(table, counts, capacity, empty, direct, base, uniformCount, uniformLength);
     uint64_t end = Begin(n, id + 1);
@@ -290,13 +290,13 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveSimt(__gm__ Key* ke
             if (uniformCount) {
                 // Every match has the same multiplicity: a membership bit mask is an
                 // exact compact representation of the per-lane count vector.
-                uint32_t mask = AscendC::Simt::WarpBallotSync(count != 0);
+                uint32_t mask = asc_ballot(count != 0);
                 uint32_t inclusiveMask = UINT32_MAX >> (31 - lane);
-                prefix = static_cast<uint64_t>(AscendC::Simt::Popc(mask & inclusiveMask)) * uniformCount;
-                tileCount = static_cast<uint64_t>(AscendC::Simt::Popc(mask)) * uniformCount;
+                prefix = static_cast<uint64_t>(__popc(mask & inclusiveMask)) * uniformCount;
+                tileCount = static_cast<uint64_t>(__popc(mask)) * uniformCount;
             } else {
                 prefix = InclusiveWarpSum(prefix, lane);
-                tileCount = AscendC::Simt::WarpShflSync(prefix, 31);
+                tileCount = asc_shfl(prefix, 31);
             }
             for (uint64_t j = 0; j < count; ++j) {
                 probes[offset + prefix - count + j] = key;
@@ -309,7 +309,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveSimt(__gm__ Key* ke
     }
     if constexpr (!Write) {
         for (uint32_t delta = 16; delta > 0; delta >>= 1) {
-            offset += AscendC::Simt::WarpShflDownSync(offset, delta);
+            offset += asc_shfl_down(offset, delta);
         }
         if (lane == 0) {
             work[id] = offset;
@@ -321,7 +321,7 @@ COLLECTION_AIV_GLOBAL void RetrieveKernel(GM_ADDR keys, uint64_t n, Key empty, G
                                           uint64_t capacity, GM_ADDR work, GM_ADDR probes, GM_ADDR matches, bool direct,
                                           uint64_t base, uint64_t uniformCount, uint64_t uniformLength)
 {
-    AscendC::Simt::VF_CALL<RetrieveSimt<Key, Write>>(AscendC::Simt::Dim3{THREADS}, (__gm__ Key*)keys, n, empty,
+    asc_vf_call<RetrieveSimt<Key, Write>>(dim3{THREADS}, (__gm__ Key*)keys, n, empty,
                                                      (__gm__ Key*)table, (__gm__ uint64_t*)counts, capacity,
                                                      (__gm__ uint64_t*)work, (__gm__ Key*)probes, (__gm__ Key*)matches,
                                                      direct, base, uniformCount, uniformLength);
@@ -335,7 +335,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(QUERY_THREADS) inline void ProbeCountSimt(__gm__
                                                                           uint64_t uniformLength)
 {
     StaticMultisetRef<Key> ref(table, counts, capacity, empty, direct, base, uniformCount, uniformLength);
-    for (uint64_t i = ThreadId(); i < n; i += AscendC::Simt::GetBlockNum() * AscendC::Simt::GetThreadNum()) {
+    for (uint64_t i = ThreadId(); i < n; i += gridDim.x * blockDim.x) {
         uint64_t count = ref.Count(keys[i], equal, hash);
         output[i] = Outer && count == 0 ? 1 : count;
     }
@@ -345,8 +345,8 @@ COLLECTION_AIV_GLOBAL void ProbeCountKernel(GM_ADDR keys, uint64_t n, Key empty,
                                             uint64_t capacity, GM_ADDR output, Equal equal, Hash hash, bool direct,
                                             uint64_t base, uint64_t uniformCount, uint64_t uniformLength)
 {
-    AscendC::Simt::VF_CALL<ProbeCountSimt<Key, Equal, Hash, Outer>>(
-        AscendC::Simt::Dim3{QUERY_THREADS}, (__gm__ Key*)keys, n, empty, (__gm__ Key*)table, (__gm__ uint64_t*)counts,
+    asc_vf_call<ProbeCountSimt<Key, Equal, Hash, Outer>>(
+        dim3{QUERY_THREADS}, (__gm__ Key*)keys, n, empty, (__gm__ Key*)table, (__gm__ uint64_t*)counts,
         capacity, (__gm__ uint64_t*)output, equal, hash, direct, base, uniformCount, uniformLength);
 }
 } // namespace aclco::detail::static_multiset

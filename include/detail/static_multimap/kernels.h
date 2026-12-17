@@ -21,11 +21,11 @@ constexpr std::size_t rankedInsertMaximumKeys = 1ULL << 20;
 
 COLLECTION_SIMT_DEVICE std::size_t ThreadIndex()
 {
-    return std::size_t(AscendC::Simt::GetBlockIdx()) * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
+    return std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
 }
 COLLECTION_SIMT_DEVICE std::size_t ThreadStride()
 {
-    return std::size_t(AscendC::Simt::GetBlockNum()) * AscendC::Simt::GetThreadNum();
+    return std::size_t(gridDim.x) * blockDim.x;
 }
 struct SelectAll {
     template <class T>
@@ -56,16 +56,16 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ValidateSimt(__gm__ Pair<Ke
                                                                   __gm__ uint32_t* invalid)
 {
     constexpr uint32_t WARP = 32;
-    auto lane = AscendC::Simt::GetThreadIdx() % WARP;
+    auto lane = threadIdx.x % WARP;
     if constexpr (!Conditional) {
         bool bad = false;
         for (auto i = ThreadIndex(); i < n; i += ThreadStride()) {
             auto pair = input[i];
             bad |= pair.first == emptyKey || pair.second == emptyValue;
         }
-        bad = AscendC::Simt::WarpAnySync(bad);
+        bad = asc_any(bad) != 0;
         if (bad && lane == 0) {
-            AscendC::Simt::AtomicCas(invalid, uint32_t(0), uint32_t(1));
+            asc_atomic_cas(invalid, uint32_t(0), uint32_t(1));
         }
         return;
     }
@@ -84,12 +84,12 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ValidateSimt(__gm__ Pair<Ke
             ++count;
             bad |= input[i].first == emptyKey || input[i].second == emptyValue;
         }
-        count = AscendC::Simt::WarpReduceAddSync(count);
-        bad = AscendC::Simt::WarpAnySync(bad);
+        count = asc_reduce_add(count);
+        bad = asc_any(bad) != 0;
         if (lane == 0) {
             counts[c] = count;
             if (bad) {
-                AscendC::Simt::AtomicCas(invalid, uint32_t(0), uint32_t(1));
+                asc_atomic_cas(invalid, uint32_t(0), uint32_t(1));
             }
         }
     }
@@ -101,7 +101,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ScanSimt(__gm__ uint64_t* v
                                                               std::size_t n)
 {
     constexpr uint32_t WARP = 32;
-    auto lane = AscendC::Simt::GetThreadIdx() % WARP;
+    auto lane = threadIdx.x % WARP;
     auto chunks = (n - 1) / CHUNK + 1;
     for (auto c = ThreadIndex() / WARP; c < chunks; c += ThreadStride() / WARP) {
         uint64_t carry = 0;
@@ -113,7 +113,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ScanSimt(__gm__ uint64_t* v
             if (i < n) {
                 values[i] = carry + sum - value;
             }
-            carry += AscendC::Simt::WarpShflSync(sum, WARP - 1, WARP);
+            carry += asc_shfl(sum, static_cast<int32_t>(WARP - 1), static_cast<int32_t>(WARP));
         }
         if (lane == 0) {
             sums[c] = carry;
@@ -158,7 +158,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(INSERT_THREADS) inline void InsertSimt(
         (void)ranks;
         for (auto i = ThreadIndex(); i < accepted; i += ThreadStride()) {
             if (!InsertSelected(ref, table, indices, input, i, size + i)) {
-                AscendC::Simt::AtomicCas(failed, uint32_t(0), uint32_t(1));
+                asc_atomic_cas(failed, uint32_t(0), uint32_t(1));
             }
         }
     } else {
@@ -171,7 +171,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(INSERT_THREADS) inline void InsertSimt(
                 continue;
             }
             if (!InsertSelected(ref, table, indices, input, i, size + rank)) {
-                AscendC::Simt::AtomicCas(failed, uint32_t(0), uint32_t(1));
+                asc_atomic_cas(failed, uint32_t(0), uint32_t(1));
             }
         }
     }
@@ -236,7 +236,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void QueryCountsSimt(__gm__ Pair
                                                                      __gm__ RetrievalMatch<Value>* matches)
 {
     constexpr uint32_t WARP = 32;
-    auto lane = AscendC::Simt::GetThreadIdx() % WARP;
+    auto lane = threadIdx.x % WARP;
     StaticMultimapRef<Key, Value> ref{table, capacity, emptyKey, emptyValue, indices};
     auto chunks = (n - 1) / CHUNK + 1;
     for (auto c = ThreadIndex() / WARP; c < chunks; c += ThreadStride() / WARP) {
@@ -261,7 +261,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void QueryCountsSimt(__gm__ Pair
             }
         }
         for (uint32_t delta = WARP / 2; delta > 0; delta /= 2) {
-            sum += AscendC::Simt::WarpShflDownSync(sum, delta, WARP);
+            sum += asc_shfl_down(sum, delta, static_cast<int32_t>(WARP));
         }
         if (lane == 0) {
             chunkCounts[c] = sum;
@@ -279,7 +279,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void QueryCountsCachedSimt(__gm_
                                                                      std::size_t cacheLimit = 0)
 {
     constexpr uint32_t WARP = 32;
-    auto lane = AscendC::Simt::GetThreadIdx() % WARP;
+    auto lane = threadIdx.x % WARP;
     StaticMultimapRef<Key, Value> ref{table, capacity, emptyKey, emptyValue, indices};
     auto chunks = (n - 1) / CHUNK + 1;
     for (auto c = ThreadIndex() / WARP; c < chunks; c += ThreadStride() / WARP) {
@@ -305,7 +305,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void QueryCountsCachedSimt(__gm_
             }
         }
         for (uint32_t delta = WARP / 2; delta > 0; delta /= 2) {
-            sum += AscendC::Simt::WarpShflDownSync(sum, delta, WARP);
+            sum += asc_shfl_down(sum, delta, static_cast<int32_t>(WARP));
         }
         if (lane == 0) {
             chunkCounts[c] = sum;
@@ -404,7 +404,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveSimt(
     __gm__ RetrievalMatch<Value>* matches, __gm__ Key* outputKeys, __gm__ Value* outputValues)
 {
     constexpr uint32_t WARP = 32;
-    auto lane = AscendC::Simt::GetThreadIdx() % WARP;
+    auto lane = threadIdx.x % WARP;
     StaticMultimapRef<Key, Value> ref{table, capacity, emptyKey, emptyValue, indices};
     auto chunks = (n - 1) / CHUNK + 1;
     for (auto c = ThreadIndex() / WARP; c < chunks; c += ThreadStride() / WARP) {
@@ -416,7 +416,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveSimt(
             uint64_t sum = count;
             sum = InclusiveWarpSum(sum, lane);
             auto begin = carry + sum - count;
-            carry += AscendC::Simt::WarpShflSync(sum, WARP - 1, WARP);
+            carry += asc_shfl(sum, static_cast<int32_t>(WARP - 1), static_cast<int32_t>(WARP));
             if (!count) {
                 continue;
             }
@@ -439,7 +439,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveCachedSimt(
     std::size_t cacheLimit = 0)
 {
     constexpr uint32_t WARP = 32;
-    auto lane = AscendC::Simt::GetThreadIdx() % WARP;
+    auto lane = threadIdx.x % WARP;
     StaticMultimapRef<Key, Value> ref{table, capacity, emptyKey, emptyValue, indices};
     auto chunks = (n - 1) / CHUNK + 1;
     for (auto c = ThreadIndex() / WARP; c < chunks; c += ThreadStride() / WARP) {
@@ -451,7 +451,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void RetrieveCachedSimt(
             uint64_t sum = count;
             sum = InclusiveWarpSum(sum, lane);
             auto begin = carry + sum - count;
-            carry += AscendC::Simt::WarpShflSync(sum, WARP - 1, WARP);
+            carry += asc_shfl(sum, static_cast<int32_t>(WARP - 1), static_cast<int32_t>(WARP));
             if (!count) {
                 continue;
             }
@@ -491,7 +491,7 @@ COLLECTION_SIMT_DEVICE void SortWarpValues(Value* values, uint32_t columns, uint
                         }
                     }
                 } else {
-                    auto other = AscendC::Simt::WarpShflSync(values[j], lane ^ distance, warp);
+                    auto other = asc_shfl(values[j], static_cast<int32_t>(lane ^ distance), static_cast<int32_t>(warp));
                     auto current = values[j];
                     bool takeMinimum = ascending == ((lane & distance) == 0);
                     values[j] = takeMinimum ? (current < other ? current : other)
@@ -506,7 +506,7 @@ template <class Key, class Value>
 COLLECTION_SIMT_VF LAUNCH_BOUND(32) inline void RetrieveSingleKeySimt(__gm__ Pair<Key, Value>* table,
     __gm__ Key* keys, std::size_t total, __gm__ Key* outputKeys, __gm__ Value* outputValues)
 {
-    auto lane = AscendC::Simt::GetThreadIdx();
+    auto lane = threadIdx.x;
     uint32_t length = 32;
     while (length < total) length *= 2;
     auto columns = length / 32;
@@ -578,7 +578,7 @@ template <class Key, class Value>
 COLLECTION_AIV_GLOBAL void ExportDense(__gm__ Pair<Key, Value>* pairs, std::size_t n, __gm__ Key* keys,
                                        __gm__ Value* values)
 {
-    AscendC::Simt::VF_CALL<ExportDenseSimt<Key, Value>>(AscendC::Simt::Dim3{THREADS}, pairs, n, keys, values);
+    asc_vf_call<ExportDenseSimt<Key, Value>>(dim3{THREADS}, pairs, n, keys, values);
 }
 
 // Merge adjacent sorted runs by binary-searching each element's stable rank
@@ -622,7 +622,7 @@ template <class Key, class Value>
 COLLECTION_AIV_GLOBAL void Clear(__gm__ Pair<Key, Value>* table, __gm__ uint64_t* indices, std::size_t n, Key emptyKey,
                                  Value emptyValue)
 {
-    AscendC::Simt::VF_CALL<ClearSimt<Key, Value>>(AscendC::Simt::Dim3{THREADS}, table, indices, n, emptyKey,
+    asc_vf_call<ClearSimt<Key, Value>>(dim3{THREADS}, table, indices, n, emptyKey,
                                                   emptyValue);
 }
 
@@ -630,20 +630,20 @@ template <class Key, class Value, class Stencil, class Predicate, bool Condition
 COLLECTION_AIV_GLOBAL void Validate(__gm__ Pair<Key, Value>* input, __gm__ Stencil* stencil, std::size_t n,
                                     Key emptyKey, Value emptyValue, __gm__ uint64_t* counts, __gm__ uint32_t* invalid)
 {
-    AscendC::Simt::VF_CALL<ValidateSimt<Key, Value, Stencil, Predicate, Conditional>>(
-        AscendC::Simt::Dim3{THREADS}, input, stencil, n, emptyKey, emptyValue, counts, invalid);
+    asc_vf_call<ValidateSimt<Key, Value, Stencil, Predicate, Conditional>>(
+        dim3{THREADS}, input, stencil, n, emptyKey, emptyValue, counts, invalid);
 }
 
 template <int = 0>
 COLLECTION_AIV_GLOBAL void Scan(__gm__ uint64_t* values, __gm__ uint64_t* sums, std::size_t n)
 {
-    AscendC::Simt::VF_CALL<ScanSimt>(AscendC::Simt::Dim3{THREADS}, values, sums, n);
+    asc_vf_call<ScanSimt>(dim3{THREADS}, values, sums, n);
 }
 
 template <int = 0>
 COLLECTION_AIV_GLOBAL void Offset(__gm__ uint64_t* values, __gm__ uint64_t* sums, std::size_t n, std::size_t chunks)
 {
-    AscendC::Simt::VF_CALL<OffsetSimt>(AscendC::Simt::Dim3{THREADS}, values, sums, n, chunks);
+    asc_vf_call<OffsetSimt>(dim3{THREADS}, values, sums, n, chunks);
 }
 
 template <class Stencil, class Predicate>
@@ -670,7 +670,7 @@ template <class Stencil, class Predicate>
 COLLECTION_AIV_GLOBAL void Rank(__gm__ Stencil* stencil, __gm__ uint64_t* ranks, std::size_t n,
                                 __gm__ uint64_t* offsets)
 {
-    AscendC::Simt::VF_CALL<RankSimt<Stencil, Predicate>>(AscendC::Simt::Dim3{THREADS}, stencil, ranks, n, offsets);
+    asc_vf_call<RankSimt<Stencil, Predicate>>(dim3{THREADS}, stencil, ranks, n, offsets);
 }
 
 template <class Key, class Value, class Stencil, class Predicate, bool Conditional>
@@ -680,8 +680,8 @@ COLLECTION_AIV_GLOBAL void Insert(__gm__ Pair<Key, Value>* table, __gm__ uint64_
                                   __gm__ uint64_t* ranks, std::size_t accepted, std::size_t size,
                                   __gm__ uint32_t* failed)
 {
-    AscendC::Simt::VF_CALL<InsertSimt<Key, Value, Stencil, Predicate, Conditional>>(
-        AscendC::Simt::Dim3{INSERT_THREADS}, table, indices, capacity, emptyKey, emptyValue, input, stencil, n, offsets,
+    asc_vf_call<InsertSimt<Key, Value, Stencil, Predicate, Conditional>>(
+        dim3{INSERT_THREADS}, table, indices, capacity, emptyKey, emptyValue, input, stencil, n, offsets,
         ranks, accepted, size, failed);
 }
 
@@ -690,8 +690,8 @@ COLLECTION_AIV_GLOBAL void Query(__gm__ Pair<Key, Value>* table, __gm__ uint64_t
                                  Key emptyKey, Value emptyValue, __gm__ Key* keys, __gm__ Stencil* stencil,
                                  __gm__ uint8_t* output, std::size_t n)
 {
-    AscendC::Simt::VF_CALL<QuerySimt<Key, Value, Stencil, Predicate, Conditional, Mode>>(
-        AscendC::Simt::Dim3{THREADS}, table, indices, capacity, emptyKey, emptyValue, keys, stencil, output, n);
+    asc_vf_call<QuerySimt<Key, Value, Stencil, Predicate, Conditional, Mode>>(
+        dim3{THREADS}, table, indices, capacity, emptyKey, emptyValue, keys, stencil, output, n);
 }
 
 template <class Key, class Value>
@@ -700,7 +700,7 @@ COLLECTION_AIV_GLOBAL void RetrieveCounts(__gm__ Pair<Key, Value>* table, __gm__
                                           std::size_t n, __gm__ uint64_t* counts, __gm__ uint64_t* chunkCounts,
                                           __gm__ RetrievalMatch<Value>* matches)
 {
-    AscendC::Simt::VF_CALL<QueryCountsSimt<Key, Value, true>>(AscendC::Simt::Dim3{THREADS}, table, indices, capacity,
+    asc_vf_call<QueryCountsSimt<Key, Value, true>>(dim3{THREADS}, table, indices, capacity,
                                                               emptyKey, emptyValue, keys, n, counts, chunkCounts,
                                                               matches);
 }
@@ -710,8 +710,8 @@ COLLECTION_AIV_GLOBAL void Count(__gm__ Pair<Key, Value>* table, __gm__ uint64_t
                                  Key emptyKey, Value emptyValue, __gm__ Key* keys, std::size_t n,
                                  __gm__ uint64_t* counts)
 {
-    AscendC::Simt::VF_CALL<QueryCountsSimt<Key, Value, false>>(
-        AscendC::Simt::Dim3{THREADS}, table, indices, capacity, emptyKey, emptyValue, keys, n,
+    asc_vf_call<QueryCountsSimt<Key, Value, false>>(
+        dim3{THREADS}, table, indices, capacity, emptyKey, emptyValue, keys, n,
         static_cast<__gm__ uint64_t*>(nullptr), counts, static_cast<__gm__ RetrievalMatch<Value>*>(nullptr));
 }
 
@@ -722,7 +722,7 @@ COLLECTION_AIV_GLOBAL void Retrieve(__gm__ Pair<Key, Value>* table, __gm__ uint6
                                     __gm__ RetrievalMatch<Value>* matches, __gm__ Key* outputKeys,
                                     __gm__ Value* outputValues)
 {
-    AscendC::Simt::VF_CALL<RetrieveSimt<Key, Value>>(AscendC::Simt::Dim3{THREADS}, table, indices, capacity, emptyKey,
+    asc_vf_call<RetrieveSimt<Key, Value>>(dim3{THREADS}, table, indices, capacity, emptyKey,
                                                      emptyValue, keys, n, counts, chunkOffsets, matches, outputKeys,
                                                      outputValues);
 }
@@ -731,7 +731,7 @@ template <class Key, class Value>
 COLLECTION_AIV_GLOBAL void RetrieveSingleKey(__gm__ Pair<Key, Value>* table, __gm__ Key* keys,
     std::size_t total, __gm__ Key* outputKeys, __gm__ Value* outputValues)
 {
-    AscendC::Simt::VF_CALL<RetrieveSingleKeySimt<Key, Value>>(AscendC::Simt::Dim3{32}, table, keys,
+    asc_vf_call<RetrieveSingleKeySimt<Key, Value>>(dim3{32}, table, keys,
         total, outputKeys, outputValues);
 }
 
@@ -741,7 +741,7 @@ COLLECTION_AIV_GLOBAL void RetrieveCountsCached(__gm__ Pair<Key, Value>* table, 
     __gm__ uint64_t* counts, __gm__ uint64_t* chunkCounts, __gm__ RetrievalMatch<Value>* matches,
     std::size_t cacheLimit)
 {
-    AscendC::Simt::VF_CALL<QueryCountsCachedSimt<Key, Value>>(AscendC::Simt::Dim3{THREADS}, table, indices,
+    asc_vf_call<QueryCountsCachedSimt<Key, Value>>(dim3{THREADS}, table, indices,
         capacity, emptyKey, emptyValue, keys, n, counts, chunkCounts, matches, cacheLimit);
 }
 
@@ -751,7 +751,7 @@ COLLECTION_AIV_GLOBAL void RetrieveCached(__gm__ Pair<Key, Value>* table, __gm__
     __gm__ uint64_t* counts, __gm__ uint64_t* chunkOffsets, __gm__ RetrievalMatch<Value>* matches,
     __gm__ Key* outputKeys, __gm__ Value* outputValues, std::size_t cacheLimit)
 {
-    AscendC::Simt::VF_CALL<RetrieveCachedSimt<Key, Value>>(AscendC::Simt::Dim3{THREADS}, table, indices,
+    asc_vf_call<RetrieveCachedSimt<Key, Value>>(dim3{THREADS}, table, indices,
         capacity, emptyKey, emptyValue, keys, n, counts, chunkOffsets, matches, outputKeys, outputValues, cacheLimit);
 }
 
@@ -760,7 +760,7 @@ COLLECTION_AIV_GLOBAL void Compact(__gm__ Pair<Key, Value>* table, __gm__ uint64
                                    Key emptyKey, __gm__ uint64_t* offsets, __gm__ Key* outputKeys,
                                    __gm__ Value* outputValues)
 {
-    AscendC::Simt::VF_CALL<CompactSimt<Key, Value, Write>>(AscendC::Simt::Dim3{THREADS}, table, indices, capacity,
+    asc_vf_call<CompactSimt<Key, Value, Write>>(dim3{THREADS}, table, indices, capacity,
                                                            emptyKey, offsets, outputKeys, outputValues);
 }
 
@@ -768,7 +768,7 @@ template <class Key, class Value>
 COLLECTION_AIV_GLOBAL void Merge(__gm__ Key* keys, __gm__ Value* values, __gm__ Key* outKeys, __gm__ Value* outValues,
                                  std::size_t n, std::size_t width)
 {
-    AscendC::Simt::VF_CALL<MergeSimt<Key, Value>>(AscendC::Simt::Dim3{THREADS}, keys, values, outKeys, outValues, n,
+    asc_vf_call<MergeSimt<Key, Value>>(dim3{THREADS}, keys, values, outKeys, outValues, n,
                                                   width);
 }
 } // namespace aclco::detail::multimap

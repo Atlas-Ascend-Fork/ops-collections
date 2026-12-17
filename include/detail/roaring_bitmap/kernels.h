@@ -14,6 +14,7 @@
 #include "kernel_operator.h"
 #include "macros.h"
 #include "roaring_bitmap_ref.h"
+#include "simt_api/asc_simt.h"
 
 namespace aclco::detail {
 
@@ -24,9 +25,8 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(kRoaringThreadsPerBlock) inline void RoaringBitm
     __gm__ uint8_t const* bitmap, __gm__ RoaringBitmapMetadata32 const* metadata, __gm__ uint32_t const* keys,
     __gm__ bool* output, uint64_t keyNum)
 {
-    uint64_t globalThread = static_cast<uint64_t>(AscendC::Simt::GetBlockIdx()) * AscendC::Simt::GetThreadNum() +
-                            AscendC::Simt::GetThreadIdx();
-    uint64_t totalThreads = static_cast<uint64_t>(AscendC::Simt::GetBlockNum()) * AscendC::Simt::GetThreadNum();
+    uint64_t globalThread = static_cast<uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    uint64_t totalThreads = static_cast<uint64_t>(gridDim.x) * blockDim.x;
     for (uint64_t i = globalThread; i < keyNum; i += totalThreads) {
         output[i] = RoaringContains32<Aligned16, Aligned32>(bitmap, metadata, keys[i]);
     }
@@ -36,9 +36,8 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(kRoaringThreadsPerBlock) inline void RoaringBitm
     __gm__ uint8_t const* bitmap, __gm__ RoaringBitmapMetadata64 const* metadata,
     __gm__ RoaringBitmapBucket const* buckets, __gm__ uint64_t const* keys, __gm__ bool* output, uint64_t keyNum)
 {
-    uint64_t globalThread = static_cast<uint64_t>(AscendC::Simt::GetBlockIdx()) * AscendC::Simt::GetThreadNum() +
-                            AscendC::Simt::GetThreadIdx();
-    uint64_t totalThreads = static_cast<uint64_t>(AscendC::Simt::GetBlockNum()) * AscendC::Simt::GetThreadNum();
+    uint64_t globalThread = static_cast<uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    uint64_t totalThreads = static_cast<uint64_t>(gridDim.x) * blockDim.x;
     RoaringBitmapRef<uint64_t> ref(bitmap, metadata, buckets, metadata->numKeys, metadata->sizeBytes);
     for (uint64_t i = globalThread; i < keyNum; i += totalThreads) {
         output[i] = ref.Contains(keys[i]);
@@ -53,8 +52,8 @@ extern "C" COLLECTION_AIV_GLOBAL void RoaringBitmapContains32Kernel(
     __gm__ uint8_t const* bitmap, __gm__ detail::RoaringBitmapMetadata32 const* metadata, __gm__ uint32_t const* keys,
     __gm__ bool* output, uint64_t keyNum)
 {
-    AscendC::Simt::VF_CALL<detail::RoaringBitmapContains32Simt<false, false>>(
-        AscendC::Simt::Dim3{detail::kRoaringThreadsPerBlock}, bitmap, metadata, keys, output, keyNum);
+    asc_vf_call<detail::RoaringBitmapContains32Simt<false, false>>(
+        dim3{detail::kRoaringThreadsPerBlock}, bitmap, metadata, keys, output, keyNum);
 }
 
 extern "C" COLLECTION_AIV_GLOBAL void RoaringBitmapContains64Kernel(
@@ -62,7 +61,7 @@ extern "C" COLLECTION_AIV_GLOBAL void RoaringBitmapContains64Kernel(
     __gm__ detail::RoaringBitmapBucket const* buckets, __gm__ uint64_t const* keys, __gm__ bool* output,
     uint64_t keyNum)
 {
-    AscendC::Simt::VF_CALL<detail::RoaringBitmapContains64Simt>(AscendC::Simt::Dim3{detail::kRoaringThreadsPerBlock},
+    asc_vf_call<detail::RoaringBitmapContains64Simt>(dim3{detail::kRoaringThreadsPerBlock},
                                                                 bitmap, metadata, buckets, keys, output, keyNum);
 }
 
@@ -70,16 +69,16 @@ extern "C" COLLECTION_AIV_GLOBAL void RoaringBitmapContains32Aligned16Kernel(
     __gm__ uint8_t const* bitmap, __gm__ detail::RoaringBitmapMetadata32 const* metadata, __gm__ uint32_t const* keys,
     __gm__ bool* output, uint64_t keyNum)
 {
-    AscendC::Simt::VF_CALL<detail::RoaringBitmapContains32Simt<true, false>>(
-        AscendC::Simt::Dim3{detail::kRoaringThreadsPerBlock}, bitmap, metadata, keys, output, keyNum);
+    asc_vf_call<detail::RoaringBitmapContains32Simt<true, false>>(
+        dim3{detail::kRoaringThreadsPerBlock}, bitmap, metadata, keys, output, keyNum);
 }
 
 extern "C" COLLECTION_AIV_GLOBAL void RoaringBitmapContains32AlignedKernel(
     __gm__ uint8_t const* bitmap, __gm__ detail::RoaringBitmapMetadata32 const* metadata, __gm__ uint32_t const* keys,
     __gm__ bool* output, uint64_t keyNum)
 {
-    AscendC::Simt::VF_CALL<detail::RoaringBitmapContains32Simt<true, true>>(
-        AscendC::Simt::Dim3{detail::kRoaringThreadsPerBlock}, bitmap, metadata, keys, output, keyNum);
+    asc_vf_call<detail::RoaringBitmapContains32Simt<true, true>>(
+        dim3{detail::kRoaringThreadsPerBlock}, bitmap, metadata, keys, output, keyNum);
 }
 
 } // namespace aclco

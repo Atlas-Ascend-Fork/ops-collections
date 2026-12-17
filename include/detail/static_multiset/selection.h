@@ -10,6 +10,7 @@
 #pragma once
 
 #include "static_multiset_ref.h"
+#include "simt_api/asc_simt.h"
 #include "simt_api/device_sync_functions.h"
 
 namespace aclco::detail::static_multiset {
@@ -33,7 +34,7 @@ struct AcceptAll {
 };
 COLLECTION_SIMT_DEVICE uint64_t ThreadId()
 {
-    return AscendC::Simt::GetBlockIdx() * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
+    return blockIdx.x * blockDim.x + threadIdx.x;
 }
 // Distribute complete warp-sized tiles, preserving stable input/output order.
 // Aligned starts avoid splitting every warp's contiguous memory accesses.
@@ -49,7 +50,7 @@ COLLECTION_SIMT_DEVICE void SelectPartition(__gm__ Key* keys, __gm__ Stencil* st
                                             __gm__ uint64_t* work, Predicate pred, __gm__ Key* ordered, uint64_t size,
                                             uint64_t available, uint64_t id)
 {
-    uint64_t lane = AscendC::Simt::GetThreadIdx() % 32;
+    uint64_t lane = threadIdx.x % 32;
     uint64_t valid = 0, invalid = 0, low = UINT64_MAX, high = 0, orderErrors = 0;
     for (uint64_t i = Begin(n, id) + lane; i < Begin(n, id + 1); i += 32) {
         // Preserve the raw accepted prefix while reading it for statistics.
@@ -78,11 +79,11 @@ COLLECTION_SIMT_DEVICE void SelectPartition(__gm__ Key* keys, __gm__ Stencil* st
         }
     }
     for (uint32_t delta = 16; delta > 0; delta >>= 1) {
-        valid += AscendC::Simt::WarpShflDownSync(valid, delta);
-        orderErrors += AscendC::Simt::WarpShflDownSync(orderErrors, delta);
-        invalid += AscendC::Simt::WarpShflDownSync(invalid, delta);
-        uint64_t otherLow = AscendC::Simt::WarpShflDownSync(low, delta);
-        uint64_t otherHigh = AscendC::Simt::WarpShflDownSync(high, delta);
+        valid += asc_shfl_down(valid, delta);
+        orderErrors += asc_shfl_down(orderErrors, delta);
+        invalid += asc_shfl_down(invalid, delta);
+        uint64_t otherLow = asc_shfl_down(low, delta);
+        uint64_t otherHigh = asc_shfl_down(high, delta);
         low = otherLow < low ? otherLow : low;
         high = otherHigh > high ? otherHigh : high;
     }
@@ -110,7 +111,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void SmallSelectSimt(__gm__ Key*
                                                                      Predicate pred, __gm__ Key* ordered, uint64_t size,
                                                                      uint64_t available)
 {
-    uint32_t const lane = AscendC::Simt::GetThreadIdx();
+    uint32_t const lane = threadIdx.x;
     uint32_t const activePartitions = (n + 31) / 32;
     for (uint32_t id = lane / 32; id < activePartitions; id += THREADS / 32) {
         SelectPartition<Key, Stencil, Predicate, Conditional>(keys, stencil, n, empty, work, pred, ordered, size,
@@ -153,16 +154,16 @@ template <typename Key, typename Stencil, typename Predicate, bool Conditional>
 COLLECTION_AIV_GLOBAL void SmallSelectKernel(GM_ADDR keys, GM_ADDR stencil, uint64_t n, Key empty, GM_ADDR work,
                                              Predicate pred, GM_ADDR ordered, uint64_t size, uint64_t available)
 {
-    AscendC::Simt::VF_CALL<SmallSelectSimt<Key, Stencil, Predicate, Conditional>>(
-        AscendC::Simt::Dim3{THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ uint64_t*)work,
+    asc_vf_call<SmallSelectSimt<Key, Stencil, Predicate, Conditional>>(
+        dim3{THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ uint64_t*)work,
         pred, (__gm__ Key*)ordered, size, available);
 }
 template <typename Key, typename Stencil, typename Predicate, bool Conditional>
 COLLECTION_AIV_GLOBAL void SelectKernel(GM_ADDR keys, GM_ADDR stencil, uint64_t n, Key empty, GM_ADDR work,
                                         Predicate pred, GM_ADDR ordered, uint64_t size, uint64_t available)
 {
-    AscendC::Simt::VF_CALL<SelectSimt<Key, Stencil, Predicate, Conditional>>(
-        AscendC::Simt::Dim3{THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ uint64_t*)work,
+    asc_vf_call<SelectSimt<Key, Stencil, Predicate, Conditional>>(
+        dim3{THREADS}, (__gm__ Key*)keys, (__gm__ Stencil*)stencil, n, empty, (__gm__ uint64_t*)work,
         pred, (__gm__ Key*)ordered, size, available);
 }
 
@@ -170,10 +171,10 @@ COLLECTION_AIV_GLOBAL void SelectKernel(GM_ADDR keys, GM_ADDR stencil, uint64_t 
 template <bool Invalid>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ScanBlocksSimt(__gm__ uint64_t* work)
 {
-    if (AscendC::Simt::GetThreadIdx() != 0) {
+    if (threadIdx.x != 0) {
         return;
     }
-    uint32_t block = AscendC::Simt::GetBlockIdx();
+    uint32_t block = blockIdx.x;
     uint64_t sum = 0, invalid = 0, low = UINT64_MAX, high = 0, orderErrors = 0;
     constexpr uint32_t LOCAL_PARTITIONS = THREADS / 32;
     for (uint32_t i = block * LOCAL_PARTITIONS; i < (block + 1) * LOCAL_PARTITIONS; ++i) {
@@ -198,12 +199,12 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ScanBlocksSimt(__gm__ uint6
 template <bool Invalid>
 COLLECTION_AIV_GLOBAL void ScanBlocksKernel(GM_ADDR work)
 {
-    AscendC::Simt::VF_CALL<ScanBlocksSimt<Invalid>>(AscendC::Simt::Dim3{THREADS}, (__gm__ uint64_t*)work);
+    asc_vf_call<ScanBlocksSimt<Invalid>>(dim3{THREADS}, (__gm__ uint64_t*)work);
 }
 template <bool Invalid>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ScanSimt(__gm__ uint64_t* work)
 {
-    if (AscendC::Simt::GetThreadIdx() != 0) {
+    if (threadIdx.x != 0) {
         return;
     }
     uint64_t sum = 0, invalid = 0, low = UINT64_MAX, high = 0, orderErrors = 0;
@@ -229,6 +230,6 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREADS) inline void ScanSimt(__gm__ uint64_t* w
 template <bool Invalid>
 COLLECTION_AIV_GLOBAL void ScanKernel(GM_ADDR work)
 {
-    AscendC::Simt::VF_CALL<ScanSimt<Invalid>>(AscendC::Simt::Dim3{THREADS}, (__gm__ uint64_t*)work);
+    asc_vf_call<ScanSimt<Invalid>>(dim3{THREADS}, (__gm__ uint64_t*)work);
 }
 } // namespace aclco::detail::static_multiset
