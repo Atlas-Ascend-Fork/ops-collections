@@ -105,7 +105,7 @@ constexpr StaticSet(Extent capacity,
 | stream | aclrtStream | Input | ACL stream; defaults to `nullptr` |
 
 **Function description:**
-Creates a container with the specified capacity. The actual capacity is rounded up to a multiple of BucketSize.
+For a positive requested capacity, linear probing rounds up to the bucket width. Double hashing also rounds the bucket count up to the smallest suitable entry in the built-in prime table. The actual capacity is the bucket count times the bucket width. For example, requesting 20 slots in the default `StaticSet` with bucket width 5 yields 25 slots.
 
 **Usage example:**
 
@@ -1424,7 +1424,7 @@ No parameters.
 Returns the actual capacity of the container.
 
 **Function description:**
-Obtains the actual capacity of the container (rounded up to a multiple of BucketSize).
+Returns the actual number of slots determined at construction. See the constructor for the rounding rules.
 
 **Usage example:**
 

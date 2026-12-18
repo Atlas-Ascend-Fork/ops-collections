@@ -105,7 +105,7 @@ constexpr StaticSet(Extent capacity,
 | stream | aclrtStream | 输入 | ACL流，默认为 `nullptr` |
 
 **功能说明：**
-创建一个指定容量的容器。实际容量会向上取整到BucketSize的倍数。
+对正的请求容量，线性探测按桶宽向上取整。双重哈希还将桶数向上取到内置质数表中的最小可用值。实际容量等于桶数乘以桶宽。例如默认 `StaticSet` 的桶宽为 5，请求 20 个槽位会得到 25 个槽位。
 
 **使用示例：**
 
@@ -1426,7 +1426,7 @@ constexpr auto Capacity() const noexcept;
 返回容器的实际容量
 
 **功能说明：**
-获取容器的实际容量（向上取整到BucketSize的倍数）
+获取构造时确定的实际槽位数，取整规则见上文构造函数。
 
 **使用示例：**
 
