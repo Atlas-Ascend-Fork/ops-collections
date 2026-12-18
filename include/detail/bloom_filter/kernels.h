@@ -22,6 +22,7 @@
 
 #include "bloom_filter_ref.h"
 #include "macros.h"
+#include "simt_api/asc_simt.h"
 #include "simt_api/device_atomic_functions.h"
 #include "simt_api/device_functions.h"
 #include "simt_api/device_sync_functions.h"
@@ -140,13 +141,13 @@ static_assert(PrivateCompactSparseApplyStorage<compactPrivateSparseBlocksPerBuck
 
 COLLECTION_SIMT_DEVICE std::uint64_t GlobalThreadIndex() noexcept
 {
-    return static_cast<std::uint64_t>(AscendC::Simt::GetBlockIdx()) * AscendC::Simt::GetThreadNum() +
-           AscendC::Simt::GetThreadIdx();
+    return static_cast<std::uint64_t>(blockIdx.x) * blockDim.x +
+           threadIdx.x;
 }
 
 COLLECTION_SIMT_DEVICE std::uint64_t TotalThreadCount() noexcept
 {
-    return static_cast<std::uint64_t>(AscendC::Simt::GetBlockNum()) * AscendC::Simt::GetThreadNum();
+    return static_cast<std::uint64_t>(gridDim.x) * blockDim.x;
 }
 
 template <typename Index, class Key, class Ref>
@@ -477,10 +478,10 @@ COLLECTION_SIMT_DEVICE void RoutePrivateH8V1(__gm__ std::uint64_t* pairs, __gm__
                   "private route counters must keep records U64-aligned");
     static_assert(localCounterWords <= privateRoutePackedCounterWords, "private route counters exceed the reserved UB");
 
-    std::uint32_t const thread = AscendC::Simt::GetThreadIdx();
-    std::uint32_t const threadCount = AscendC::Simt::GetThreadNum();
-    std::uint32_t const producer = AscendC::Simt::GetBlockIdx();
-    std::uint32_t const blockCount = AscendC::Simt::GetBlockNum();
+    std::uint32_t const thread = threadIdx.x;
+    std::uint32_t const threadCount = blockDim.x;
+    std::uint32_t const producer = blockIdx.x;
+    std::uint32_t const blockCount = gridDim.x;
     for (std::uint32_t word = thread; word < localCounterWords; word += threadCount) {
         localCounters[word] = 0U;
     }
@@ -579,10 +580,10 @@ COLLECTION_SIMT_DEVICE void ApplyPrivateH8V1(__gm__ ulonglong4* blocks, __gm__ s
 
     std::uint64_t const countWords = static_cast<std::uint64_t>(localCounterWords) * producerCount;
     __gm__ std::uint64_t* records = reinterpret_cast<__gm__ std::uint64_t*>(workspace + countWords);
-    std::uint32_t const thread = AscendC::Simt::GetThreadIdx();
-    std::uint32_t const threadCount = AscendC::Simt::GetThreadNum();
-    std::uint32_t const core = AscendC::Simt::GetBlockIdx();
-    std::uint32_t const coreCount = AscendC::Simt::GetBlockNum();
+    std::uint32_t const thread = threadIdx.x;
+    std::uint32_t const threadCount = blockDim.x;
+    std::uint32_t const core = blockIdx.x;
+    std::uint32_t const coreCount = gridDim.x;
     std::uint32_t const lane = thread & 7U;
     std::uint32_t const group = thread >> 3;
     std::uint32_t const groupsPerCore = threadCount >> 3;
@@ -761,10 +762,10 @@ COLLECTION_SIMT_DEVICE void ApplyPrivateCompactSparseH8V1(__gm__ ulonglong4* blo
     std::uint64_t const countWords = static_cast<std::uint64_t>(localCounterWords) * producerCount;
     __gm__ std::uint64_t* records = reinterpret_cast<__gm__ std::uint64_t*>(workspace + countWords);
     __gm__ std::uint64_t* pairs = reinterpret_cast<__gm__ std::uint64_t*>(blocks);
-    std::uint32_t const thread = AscendC::Simt::GetThreadIdx();
-    std::uint32_t const threadCount = AscendC::Simt::GetThreadNum();
-    std::uint32_t const core = AscendC::Simt::GetBlockIdx();
-    std::uint32_t const coreCount = AscendC::Simt::GetBlockNum();
+    std::uint32_t const thread = threadIdx.x;
+    std::uint32_t const threadCount = blockDim.x;
+    std::uint32_t const core = blockIdx.x;
+    std::uint32_t const coreCount = gridDim.x;
     std::uint32_t const producerLane = thread & (producerGroupWidth - 1U);
     std::uint32_t const producerGroup = thread / producerGroupWidth;
     std::uint32_t const producerGroupsPerCore = threadCount / producerGroupWidth;
@@ -1286,7 +1287,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(BLOOM_FILTER_THREAD_NUM) inline void CombineSimt
 template <typename Word>
 COLLECTION_AIV_GLOBAL void BloomFilterClear(__gm__ std::uint8_t* filter, std::uint64_t numWords)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::ClearSimt<Word>>(AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter,
+    asc_vf_call<detail::bloom_filter::ClearSimt<Word>>(dim3{BLOOM_FILTER_THREAD_NUM}, filter,
                                                                   numWords);
 }
 
@@ -1295,8 +1296,8 @@ COLLECTION_AIV_GLOBAL void BloomFilterAdd(__gm__ std::uint8_t* filter, __gm__ st
                                           std::uint64_t numBlocks, std::uint64_t keyNum, std::uint64_t hashSeed,
                                           std::uint32_t packedAtomicEnabled)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::AddSimt<Key, Policy>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, numBlocks, keyNum, hashSeed, packedAtomicEnabled);
+    asc_vf_call<detail::bloom_filter::AddSimt<Key, Policy>>(
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, numBlocks, keyNum, hashSeed, packedAtomicEnabled);
 }
 
 template <class Key, class Policy>
@@ -1304,8 +1305,8 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddIf(__gm__ std::uint8_t* filter, __gm__ 
                                             __gm__ std::uint8_t* stencil, std::uint64_t numBlocks, std::uint64_t keyNum,
                                             std::uint64_t hashSeed)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::AddIfSimt<Key, Policy>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, stencil, numBlocks, keyNum, hashSeed);
+    asc_vf_call<detail::bloom_filter::AddIfSimt<Key, Policy>>(
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, stencil, numBlocks, keyNum, hashSeed);
 }
 
 template <class Policy>
@@ -1313,8 +1314,8 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddDenseI32Route(__gm__ std::uint8_t* filt
                                                        __gm__ std::uint8_t* workspace, std::uint64_t keyNum,
                                                        std::uint64_t hashSeed)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::AddDenseI32RouteSingleSimt<Policy>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, workspace, keyNum, hashSeed);
+    asc_vf_call<detail::bloom_filter::AddDenseI32RouteSingleSimt<Policy>>(
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, workspace, keyNum, hashSeed);
 }
 
 template <class Key, class Policy, std::uint32_t BucketBits, std::uint32_t RecordsPerSegment, bool PackedCounters>
@@ -1333,9 +1334,9 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddPrivateRoute(__gm__ std::uint8_t* filte
     // avoids aggregating per-specialization static UB in older CANN linkers.
     __ubuf__ std::uint32_t* localCounters = reinterpret_cast<__ubuf__ std::uint32_t*>(get_imm(0));
 #endif
-    AscendC::Simt::VF_CALL<
+    asc_vf_call<
         detail::bloom_filter::AddPrivateRouteSimt<Key, Policy, BucketBits, RecordsPerSegment, PackedCounters>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_ROUTE_THREAD_NUM}, filter, keys, workspace, localCounters, numBlocks, keyNum,
+        dim3{BLOOM_FILTER_ROUTE_THREAD_NUM}, filter, keys, workspace, localCounters, numBlocks, keyNum,
         hashSeed, producerCount);
 }
 
@@ -1353,9 +1354,9 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddPrivateApply(__gm__ std::uint8_t* filte
     // This must remain a dynamic-only UB branch; see PrivateRouteStorage.
     __ubuf__ std::uint32_t* localWorkspace = reinterpret_cast<__ubuf__ std::uint32_t*>(get_imm(0));
 #endif
-    AscendC::Simt::VF_CALL<detail::bloom_filter::AddPrivateApplySimt<
+    asc_vf_call<detail::bloom_filter::AddPrivateApplySimt<
         Policy, BucketBits, RecordsPerSegment, PackedCounters, FixedSlotsPerBlock, FixedBlockShift, BlocksPerTile,
-        TilesPerBucket, PreserveExisting>>(AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace,
+        TilesPerBucket, PreserveExisting>>(dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace,
                                            localWorkspace, hashSeed, producerCount);
 }
 
@@ -1377,9 +1378,9 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddPrivateCompactSparseApply(__gm__ std::u
     // This must remain a dynamic-only UB branch; see PrivateRouteStorage.
     __ubuf__ std::uint32_t* localWorkspace = reinterpret_cast<__ubuf__ std::uint32_t*>(get_imm(0));
 #endif
-    AscendC::Simt::VF_CALL<detail::bloom_filter::AddPrivateCompactSparseApplySimt<
+    asc_vf_call<detail::bloom_filter::AddPrivateCompactSparseApplySimt<
         Policy, PreserveExisting, BucketBits, RecordsPerSegment, FixedBlockShift, BlocksPerBucket, FixedSlots>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, localWorkspace, hashSeed, producerCount);
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, localWorkspace, hashSeed, producerCount);
 }
 
 template <class Key, class Policy, std::uint32_t FixedSlotsPerBlock, bool PowerOfTwoBlocks,
@@ -1389,9 +1390,9 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddRoute(__gm__ std::uint8_t* filter, __gm
                                                std::uint64_t keyNum, std::uint64_t hashSeed,
                                                std::uint32_t slotsPerBlock, std::uint32_t powerOfTwoShift)
 {
-    AscendC::Simt::VF_CALL<
+    asc_vf_call<
         detail::bloom_filter::AddRoutePackedSimt<Key, Policy, FixedSlotsPerBlock, PowerOfTwoBlocks, FixedBlockShift>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_ROUTE_THREAD_NUM}, filter, keys, workspace, numBlocks, keyNum, hashSeed,
+        dim3{BLOOM_FILTER_ROUTE_THREAD_NUM}, filter, keys, workspace, numBlocks, keyNum, hashSeed,
         slotsPerBlock, powerOfTwoShift);
 }
 
@@ -1400,8 +1401,8 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddApply(__gm__ std::uint8_t* filter, __gm
                                                std::uint64_t numBlocks, std::uint64_t hashSeed,
                                                std::uint32_t slotsPerBlock)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::AddApplyPackedSimt<Policy, FixedSlotsPerBlock, PreserveExisting>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, numBlocks, hashSeed, slotsPerBlock);
+    asc_vf_call<detail::bloom_filter::AddApplyPackedSimt<Policy, FixedSlotsPerBlock, PreserveExisting>>(
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, numBlocks, hashSeed, slotsPerBlock);
 }
 
 template <class Key, class Policy>
@@ -1409,8 +1410,8 @@ COLLECTION_AIV_GLOBAL void BloomFilterContains(__gm__ std::uint8_t* filter, __gm
                                                __gm__ std::uint8_t* output, std::uint64_t numBlocks,
                                                std::uint64_t keyNum, std::uint64_t hashSeed)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::ContainsSimt<Key, Policy>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, output, numBlocks, keyNum, hashSeed);
+    asc_vf_call<detail::bloom_filter::ContainsSimt<Key, Policy>>(
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, output, numBlocks, keyNum, hashSeed);
 }
 
 template <class Key, class Policy>
@@ -1418,15 +1419,15 @@ COLLECTION_AIV_GLOBAL void BloomFilterContainsIf(__gm__ std::uint8_t* filter, __
                                                  __gm__ std::uint8_t* stencil, __gm__ std::uint8_t* output,
                                                  std::uint64_t numBlocks, std::uint64_t keyNum, std::uint64_t hashSeed)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::ContainsIfSimt<Key, Policy>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, stencil, output, numBlocks, keyNum, hashSeed);
+    asc_vf_call<detail::bloom_filter::ContainsIfSimt<Key, Policy>>(
+        dim3{BLOOM_FILTER_THREAD_NUM}, filter, keys, stencil, output, numBlocks, keyNum, hashSeed);
 }
 
 template <typename Word>
 COLLECTION_AIV_GLOBAL void BloomFilterMerge(__gm__ std::uint8_t* destination, __gm__ std::uint8_t* source,
                                             std::uint64_t numWords)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::CombineSimt<Word, true>>(AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM},
+    asc_vf_call<detail::bloom_filter::CombineSimt<Word, true>>(dim3{BLOOM_FILTER_THREAD_NUM},
                                                                           destination, source, numWords);
 }
 
@@ -1434,7 +1435,7 @@ template <typename Word>
 COLLECTION_AIV_GLOBAL void BloomFilterIntersect(__gm__ std::uint8_t* destination, __gm__ std::uint8_t* source,
                                                 std::uint64_t numWords)
 {
-    AscendC::Simt::VF_CALL<detail::bloom_filter::CombineSimt<Word, false>>(AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM},
+    asc_vf_call<detail::bloom_filter::CombineSimt<Word, false>>(dim3{BLOOM_FILTER_THREAD_NUM},
                                                                            destination, source, numWords);
 }
 

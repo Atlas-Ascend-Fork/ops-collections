@@ -351,11 +351,11 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
   uint32_t tableSize, uint32_t valueNum, __gm__ uint32_t *insertFailedNum)
 {
     // 1. 计算全局线程索引
-    uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-    uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-    uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum()
-                               + AscendC::Simt::GetThreadIdx();
-    uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+    uint32_t blockIndex = blockIdx.x;
+    uint32_t blockNumber = gridDim.x;
+    uint32_t globalThreadIdx = blockIndex * blockDim.x
+                               + threadIdx.x;
+    uint32_t totalThreadNum = blockNumber * blockDim.x;
 
     // 2. 构造设备端引用（Map/Set 按值类型自动选择）
     using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
@@ -382,7 +382,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
     }
     // 4. 每线程寄存器累加失败数，循环末一次全局原子加（避免高重复批次序列化）
     if (localFailed != 0) {
-        AscendC::Simt::AtomicAdd(insertFailedNum, localFailed);
+        asc_atomic_add(insertFailedNum, localFailed);
     }
 }
 
@@ -393,8 +393,8 @@ COLLECTION_AIV_GLOBAL void InsertIf(__gm__ uint8_t *table, __gm__ uint8_t *value
                                     uint32_t tableSize, uint32_t valueNum,
                                     __gm__ uint8_t *insertFailedNum)
 {
-    AscendC::Simt::VF_CALL<InsertIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(
-        AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+    asc_vf_call<InsertIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(
+        dim3{DEFAULT_THREAD_NUM},
         table, values, stencil, emptyValue, tableSize, valueNum,
         (__gm__ uint32_t*)insertFailedNum);
 }
@@ -551,7 +551,7 @@ COLLECTION_SIMT_DEVICE InsertResult PackCas(__gm__ Value *address,
     auto *expectedPtr = reinterpret_cast<PackedType*>(&expected);
     auto *desirePtr = reinterpret_cast<PackedType*>(&desired);
 
-    auto oldSlot = AscendC::Simt::AtomicCas(slotPtr, *expectedPtr, *desirePtr);
+    auto oldSlot = asc_atomic_cas(slotPtr, *expectedPtr, *desirePtr);
     auto *oldSlotPtr = reinterpret_cast<Value *>(&oldSlot);
 
     if (this->predicate_.EqualTo(this->ExtractKey(expected),

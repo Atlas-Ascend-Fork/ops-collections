@@ -10,6 +10,7 @@
 #pragma once
 
 #include "kernel_operator.h"
+#include "simt_api/asc_simt.h"
 #include "macros.h"
 #include "static_map_ref.h"
 #include "static_set_ref.h"
@@ -49,10 +50,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
   uint32_t tableSize, uint32_t valueNum, __gm__ uint32_t *insertFailedNum)
 {
   uint32_t addVal = 1;
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -79,7 +80,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
     }
   }
   if (localFailed != 0) {
-    AscendC::Simt::AtomicAdd(insertFailedNum, localFailed);
+    asc_atomic_add(insertFailedNum, localFailed);
   }
 }
 
@@ -88,10 +89,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertIfSim
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -121,10 +122,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
   uint32_t tableSize, uint32_t valueNum, __gm__ uint32_t *failedAndAssignedNum)
 {
   uint32_t addVal = 1;
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -150,10 +151,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
     }
   }
   if (localFailed != 0) {
-    AscendC::Simt::AtomicAdd(failedAndAssignedNum, localFailed);
+    asc_atomic_add(failedAndAssignedNum, localFailed);
   }
   if (localAssigned != 0) {
-    AscendC::Simt::AtomicAdd(failedAndAssignedNum + 1, localAssigned);
+    asc_atomic_add(failedAndAssignedNum + 1, localAssigned);
   }
 }
 
@@ -162,10 +163,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertOrAss
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -190,10 +191,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void AssignIfSim
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t valueNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -219,10 +220,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void InsertAndFi
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *values, __gm__ uint8_t *outputFind, __gm__ uint8_t *outputInsert,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t valueNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -256,10 +257,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimt( 
   uint32_t tableSize, uint32_t keyNum, __gm__ uint32_t *eraseFailedNum) // 这些参数待后续编译器支持结构体传参后整合成结构体
 {
   uint32_t addVal = 1;
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -284,7 +285,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimt( 
      }
   }
   if (localFailed != 0) {
-    AscendC::Simt::AtomicAdd(eraseFailedNum, localFailed);
+    asc_atomic_add(eraseFailedNum, localFailed);
   }
 }
 
@@ -294,10 +295,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void EraseSimtAs
   uint32_t tableSize, uint32_t keyNum) // 这些参数待后续编译器支持结构体传参后整合成结构体
 {
   uint32_t addVal = 1;
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -324,10 +325,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void FindIfSimt(
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t keyNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -364,10 +365,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ContainsIfS
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *stencil, __gm__ uint8_t *outputValues,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t keyNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -397,10 +398,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ForEachSimt
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint8_t *emptyValue,
   uint32_t tableSize, uint32_t keyNum, __gm__ uint8_t *callbackArgs)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using StorageRefType = aclco::BucketStorageRef<Value, BucketSize>;
   using ProbingSchemeType = ProbingScheme;
@@ -426,10 +427,10 @@ template <typename Value>
 COLLECTION_SIMT_VF LAUNCH_BOUND(MAX_THREAD_NUM) inline void ClearSimt(
   __gm__ uint8_t *table, uint32_t tableSize, __gm__ uint8_t *emptyValue) 
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
   using ValueType = Value;
 
@@ -446,12 +447,12 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountSimt(
   __gm__ uint8_t *table, __gm__ uint8_t *eraseMarks, __gm__ uint8_t *keys, __gm__ uint32_t *outputNum,
   __gm__ uint8_t *emptyValue, uint32_t tableSize, uint32_t keyNum)
 {
-  uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-  uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-  uint32_t globalThreadIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-  uint32_t totalThreadNum = blockNumber * AscendC::Simt::GetThreadNum();
+  uint32_t blockIndex = blockIdx.x;
+  uint32_t blockNumber = gridDim.x;
+  uint32_t globalThreadIdx = blockIndex * blockDim.x + threadIdx.x;
+  uint32_t totalThreadNum = blockNumber * blockDim.x;
 
-  uint32_t lane = AscendC::Simt::GetThreadIdx() % COUNT_WARP_SIZE;
+  uint32_t lane = threadIdx.x % COUNT_WARP_SIZE;
   if (globalThreadIdx - lane >= keyNum) {
     return;
   }
@@ -473,13 +474,13 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountSimt(
     Key targetKey = *((__gm__ Key*)(keys) + i);
     localCount += ref.Count(targetKey);
   }
-  uint32_t warpCount = AscendC::Simt::WarpReduceAddSync(localCount);
+  uint32_t warpCount = asc_reduce_add(localCount);
   if (lane == 0) {
     if (keyNum <= COUNT_WARP_SIZE) {
       // A single warp owns the entire result, including a count of zero.
       *outputNum = warpCount;
     } else if (warpCount != 0) {
-      AscendC::Simt::AtomicAdd(outputNum, warpCount);
+      asc_atomic_add(outputNum, warpCount);
     }
   }
 }
@@ -607,7 +608,7 @@ COLLECTION_AIV_GLOBAL void InsertIf(__gm__ uint8_t *table, __gm__ uint8_t *erase
                                                          uint32_t tableSize, uint32_t valueNum,
                                                          __gm__ uint8_t *insertFailedNum)
 {
-  AscendC::Simt::VF_CALL<InsertIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<InsertIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum, (__gm__ uint32_t*)insertFailedNum);
 }
 
@@ -616,7 +617,7 @@ COLLECTION_AIV_GLOBAL void InsertIfAsync(__gm__ uint8_t *table, __gm__ uint8_t *
                                                                __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
                                                                uint32_t tableSize, uint32_t valueNum)
 {
-  AscendC::Simt::VF_CALL<InsertIfSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(AscendC::Simt::Dim3{THREAD_NUM_LAUNCH_BOUND},
+  asc_vf_call<InsertIfSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(dim3{THREAD_NUM_LAUNCH_BOUND},
     table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum);
 }
 
@@ -626,7 +627,7 @@ COLLECTION_AIV_GLOBAL void InsertOrAssign(__gm__ uint8_t *table, __gm__ uint8_t 
                                                                 uint32_t tableSize, uint32_t valueNum,
                                                                 __gm__ uint8_t *failedAndAssignedNum)
 {
-  AscendC::Simt::VF_CALL<InsertOrAssignSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<InsertOrAssignSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, values, emptyValue, tableSize, valueNum, (__gm__ uint32_t*)failedAndAssignedNum);
 }
 
@@ -635,7 +636,7 @@ COLLECTION_AIV_GLOBAL void InsertOrAssignAsync(__gm__ uint8_t *table, __gm__ uin
                                                                       __gm__ uint8_t *emptyValue,
                                                                       uint32_t tableSize, uint32_t valueNum)
 {
-  AscendC::Simt::VF_CALL<InsertOrAssignSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<InsertOrAssignSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, values, emptyValue, tableSize, valueNum);
 }
 
@@ -644,8 +645,8 @@ COLLECTION_AIV_GLOBAL void AssignIfAsync(__gm__ uint8_t *table, __gm__ uint8_t *
                                                                 __gm__ uint8_t *stencil, __gm__ uint8_t *emptyValue,
                                                                 uint32_t tableSize, uint32_t valueNum)
 {
-  AscendC::Simt::VF_CALL<AssignIfSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(
-    AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum);
+  asc_vf_call<AssignIfSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate>>(
+    dim3{DEFAULT_THREAD_NUM}, table, eraseMarks, values, stencil, emptyValue, tableSize, valueNum);
 }
 
 template <typename Key, typename Value, uint32_t BucketSize, typename ProbingScheme, typename KeyEqual>
@@ -654,7 +655,7 @@ COLLECTION_AIV_GLOBAL void InsertAndFindAsync(__gm__ uint8_t *table, __gm__ uint
                                                          __gm__ uint8_t *emptyValue, uint32_t tableSize,
                                                          uint32_t valueNum)
 {
-  AscendC::Simt::VF_CALL<InsertAndFindSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<InsertAndFindSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, values, outputFind, outputInsert, emptyValue, tableSize, valueNum);
 }
 
@@ -664,7 +665,7 @@ COLLECTION_AIV_GLOBAL void Erase(__gm__ uint8_t *table, __gm__ uint8_t *eraseMar
                                                       uint32_t tableSize, uint32_t valueNum,
                                                       __gm__ uint8_t *eraseFailedNum)
 {
-  AscendC::Simt::VF_CALL<EraseSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<EraseSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, values, emptyValue, erasedValue, tableSize, valueNum, (__gm__ uint32_t*)eraseFailedNum);
 }
 
@@ -673,7 +674,7 @@ COLLECTION_AIV_GLOBAL void EraseAsync(__gm__ uint8_t *table, __gm__ uint8_t *era
                                                       __gm__ uint8_t *emptyValue, __gm__ uint8_t *erasedValue,
                                                       uint32_t tableSize, uint32_t valueNum)
 {
-  AscendC::Simt::VF_CALL<EraseSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<EraseSimtAsync<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, values, emptyValue, erasedValue, tableSize, valueNum);
 }
 
@@ -685,12 +686,12 @@ COLLECTION_AIV_GLOBAL void FindIf(__gm__ uint8_t *table, __gm__ uint8_t *eraseMa
 {
   // Keep marker loads out of the SIMT probe loop until the first default erase.
   if (eraseMarks == nullptr) {
-    AscendC::Simt::VF_CALL<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, false>>(
-      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+    asc_vf_call<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, false>>(
+      dim3{DEFAULT_THREAD_NUM},
       table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
   } else {
-    AscendC::Simt::VF_CALL<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, true>>(
-      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+    asc_vf_call<FindIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, true>>(
+      dim3{DEFAULT_THREAD_NUM},
       table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
   }
 }
@@ -703,12 +704,12 @@ COLLECTION_AIV_GLOBAL void ContainsIf(__gm__ uint8_t *table, __gm__ uint8_t *era
 {
   // Keep marker loads out of the SIMT probe loop until the first default erase.
   if (eraseMarks == nullptr) {
-    AscendC::Simt::VF_CALL<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, false>>(
-      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+    asc_vf_call<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, false>>(
+      dim3{DEFAULT_THREAD_NUM},
       table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
   } else {
-    AscendC::Simt::VF_CALL<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, true>>(
-      AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+    asc_vf_call<ContainsIfSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, StencilT, Predicate, true>>(
+      dim3{DEFAULT_THREAD_NUM},
       table, eraseMarks, keys, stencil, outputValues, emptyValue, tableSize, keyNum);
   }
 }
@@ -719,7 +720,7 @@ COLLECTION_AIV_GLOBAL void ForEach(__gm__ uint8_t *table, __gm__ uint8_t *eraseM
                                                         uint32_t tableSize, uint32_t keyNum,
                                                         __gm__ uint8_t *callbackArgs)
 {
-  AscendC::Simt::VF_CALL<ForEachSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, CallbackOp>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM},
+  asc_vf_call<ForEachSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual, CallbackOp>>(dim3{DEFAULT_THREAD_NUM},
     table, eraseMarks, keys, emptyValue, tableSize, keyNum, callbackArgs);
 }
 
@@ -727,7 +728,7 @@ template <typename Value>
 COLLECTION_AIV_GLOBAL void Clear(__gm__ uint8_t *table, uint32_t tableSize,
                                                       __gm__ uint8_t *emptyValue)
 {
-  AscendC::Simt::VF_CALL<ClearSimt<Value>>(AscendC::Simt::Dim3{MAX_THREAD_NUM},
+  asc_vf_call<ClearSimt<Value>>(dim3{MAX_THREAD_NUM},
     table, tableSize, emptyValue);
 }
 
@@ -736,7 +737,7 @@ COLLECTION_AIV_GLOBAL void Count(__gm__ uint8_t *table, __gm__ uint8_t *eraseMar
                                                        __gm__ uint32_t *outputNum, __gm__ uint8_t *emptyValue,
                                                        uint32_t tableSize, uint32_t keyNum)
 {
-  AscendC::Simt::VF_CALL<CountSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(AscendC::Simt::Dim3{COUNT_THREAD_NUM},
+  asc_vf_call<CountSimt<Key, Value, BucketSize, ProbingScheme, KeyEqual>>(dim3{COUNT_THREAD_NUM},
     table, eraseMarks, keys, outputNum, emptyValue, tableSize, keyNum);
 }
 }

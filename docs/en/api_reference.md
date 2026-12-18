@@ -1181,7 +1181,7 @@ void ForEachAsync(void *keys, Extent keyNum, void *callbackArgs, aclrtStream str
 
 | Template parameter | Description |
 |------|------|
-| CallbackOp | Functor type with the following requirements: ① **Map** provides a `COLLECTION_SIMT_DEVICE void operator()(Pair<Key, T>) const` overload, and **Set** provides a `COLLECTION_SIMT_DEVICE void operator()(Key) const` overload, receiving the matched slot as a parameter; ② provides a `COLLECTION_SIMT_DEVICE` constructor that accepts a `__gm__ uint8_t*` argument, receiving the callbackArgs pointer and `reinterpret_cast`-ing it internally to the actual type; ③ operator() may use device-side atomic operations such as `AscendC::Simt::AtomicAdd` to access the device memory pointed to by callbackArgs |
+| CallbackOp | Functor type with the following requirements: ① **Map** provides a `COLLECTION_SIMT_DEVICE void operator()(Pair<Key, T>) const` overload, and **Set** provides a `COLLECTION_SIMT_DEVICE void operator()(Key) const` overload, receiving the matched slot as a parameter; ② provides a `COLLECTION_SIMT_DEVICE` constructor that accepts a `__gm__ uint8_t*` argument, receiving the callbackArgs pointer and `reinterpret_cast`-ing it internally to the actual type; ③ operator() may use device-side atomic operations such as `asc_atomic_add` to access the device memory pointed to by callbackArgs |
 
 **Parameter description:**
 
@@ -1225,7 +1225,7 @@ struct CountEvenKeyWithValueOne {
     COLLECTION_SIMT_DEVICE void operator()(aclco::Pair<Key, Value> slot) const noexcept
     {
         if (slot.first % 2 == 0 && slot.second == 1) {
-            AscendC::Simt::AtomicAdd(counter, 1u);
+            asc_atomic_add(counter, 1u);
         }
     }
 };
@@ -1278,7 +1278,7 @@ struct CountEvenKey {
     COLLECTION_SIMT_DEVICE void operator()(Key key) const noexcept
     {
         if (key % 2 == 0) {
-            AscendC::Simt::AtomicAdd(counter, 1u);
+            asc_atomic_add(counter, 1u);
         }
     }
 };

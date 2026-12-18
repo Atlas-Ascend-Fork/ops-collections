@@ -1182,7 +1182,7 @@ void ForEachAsync(void *keys, Extent keyNum, void *callbackArgs, aclrtStream str
 
 | 模板参数 | 说明 |
 |------|------|
-| CallbackOp | 仿函数类型，要求如下：① **Map** 提供 `COLLECTION_SIMT_DEVICE void operator()(Pair<Key, T>) const` 重载，**Set** 提供 `COLLECTION_SIMT_DEVICE void operator()(Key) const` 重载，接收匹配的槽位作为参数；② 提供 `COLLECTION_SIMT_DEVICE` 构造函数接受 `__gm__ uint8_t*` 参数，用于接收 callbackArgs 指针并在内部 `reinterpret_cast` 为实际类型；③ operator() 中可使用 `AscendC::Simt::AtomicAdd` 等设备端原子操作访问 callbackArgs 指向的设备内存 |
+| CallbackOp | 仿函数类型，要求如下：① **Map** 提供 `COLLECTION_SIMT_DEVICE void operator()(Pair<Key, T>) const` 重载，**Set** 提供 `COLLECTION_SIMT_DEVICE void operator()(Key) const` 重载，接收匹配的槽位作为参数；② 提供 `COLLECTION_SIMT_DEVICE` 构造函数接受 `__gm__ uint8_t*` 参数，用于接收 callbackArgs 指针并在内部 `reinterpret_cast` 为实际类型；③ operator() 中可使用 `asc_atomic_add` 等设备端原子操作访问 callbackArgs 指向的设备内存 |
 
 **参数说明：**
 
@@ -1227,7 +1227,7 @@ struct CountEvenKeyWithValueOne {
     COLLECTION_SIMT_DEVICE void operator()(aclco::Pair<Key, Value> slot) const noexcept
     {
         if (slot.first % 2 == 0 && slot.second == 1) {
-            AscendC::Simt::AtomicAdd(counter, 1u);
+            asc_atomic_add(counter, 1u);
         }
     }
 };
@@ -1280,7 +1280,7 @@ struct CountEvenKey {
     COLLECTION_SIMT_DEVICE void operator()(Key key) const noexcept
     {
         if (key % 2 == 0) {
-            AscendC::Simt::AtomicAdd(counter, 1u);
+            asc_atomic_add(counter, 1u);
         }
     }
 };

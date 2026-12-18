@@ -31,8 +31,8 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM) inline void CounterSimt(__gm__ std::
                                                                     std::uint32_t firstBucket,
                                                                     std::uint32_t spreadAcrossPackedWord)
 {
-    std::uint32_t const thread = AscendC::Simt::GetThreadIdx();
-    std::uint32_t const threadCount = AscendC::Simt::GetThreadNum();
+    std::uint32_t const thread = threadIdx.x;
+    std::uint32_t const threadCount = blockDim.x;
     for (std::uint32_t word = thread; word < detail::bloom_filter::privateRoutePackedCounterWords;
          word += threadCount) {
         counters[word] = 0U;
@@ -56,7 +56,7 @@ COLLECTION_AIV_GLOBAL void PrivateRouteCounter(__gm__ std::uint32_t* output, std
                                                std::uint32_t firstBucket, std::uint32_t spreadAcrossPackedWord)
 {
     __ubuf__ std::uint32_t counters[detail::bloom_filter::privateRoutePackedCounterWords];
-    AscendC::Simt::VF_CALL<CounterSimt>(AscendC::Simt::Dim3{THREAD_NUM}, output, counters, activeThreads, firstBucket,
+    asc_vf_call<CounterSimt>(dim3{THREAD_NUM}, output, counters, activeThreads, firstBucket,
                                         spreadAcrossPackedWord);
 }
 

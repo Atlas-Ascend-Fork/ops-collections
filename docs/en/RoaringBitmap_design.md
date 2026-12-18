@@ -570,7 +570,7 @@ by key and directly writes back one bool.
 | warp shuffle/reduce | Not used; single-key queries need no cross-thread reduction |
 | atomic | Not used; each thread writes a different output element |
 
-The device mechanisms used include `AscendC::Simt::VF_CALL`, `AscendC::Simt::Dim3`, `__gm__`,
+The device mechanisms used include `asc_vf_call`, `dim3`, `__gm__`,
 `GetBlockIdx`, `GetBlockNum`, `GetThreadIdx`, `GetThreadNum`, and plain GM loads/stores.
 
 ## 4.5 Device Ref and stream lifecycle

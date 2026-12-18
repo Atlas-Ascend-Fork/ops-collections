@@ -37,7 +37,7 @@ struct CountEvenKeyWithValueOne {
   COLLECTION_SIMT_DEVICE void operator()(Pair<SlotKey, SlotValue> slot) const noexcept
   {
     if (slot.first % 2 == 0 && slot.second == 1) {
-      AscendC::Simt::AtomicAdd(counter, 1u);
+      asc_atomic_add(counter, 1u);
     }
   }
 };
@@ -52,7 +52,7 @@ struct CountAll {
   template <typename SlotKey, typename SlotValue>
   COLLECTION_SIMT_DEVICE void operator()(Pair<SlotKey, SlotValue> slot) const noexcept
   {
-    AscendC::Simt::AtomicAdd(counter, 1u);
+    asc_atomic_add(counter, 1u);
   }
 };
 }

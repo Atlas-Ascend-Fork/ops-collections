@@ -10,6 +10,7 @@
 #pragma once
 
 #include "kernel_operator.h"
+#include "simt_api/asc_simt.h"
 #include "utility/traits.h"
 
 namespace aclco {
@@ -35,7 +36,7 @@ COLLECTION_SIMT_DEVICE T AtomicCas2Byte(__gm__ T* addr, T expected, T desired)
 
         WideType mask = static_cast<WideType>(0xFFFFu) << shift;
         WideType desiredWide = (currentWide & ~mask) | ((static_cast<WideType>(desired) & 0xFFFFu) << shift);
-        WideType oldWide = AscendC::Simt::AtomicCas(alignedAddr, currentWide, desiredWide);
+        WideType oldWide = asc_atomic_cas(alignedAddr, currentWide, desiredWide);
 
         if (oldWide == currentWide) {
             return expected;
@@ -51,7 +52,7 @@ COLLECTION_SIMT_DEVICE T AtomicCasWrap(__gm__ T* addr, T expected, T desired)
     if constexpr (sizeof(T) == 2) {
         return detail::AtomicCas2Byte(addr, expected, desired);
     } else {
-        return AscendC::Simt::AtomicCas(addr, expected, desired);
+        return asc_atomic_cas(addr, expected, desired);
     }
 }
 

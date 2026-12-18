@@ -76,10 +76,10 @@ COLLECTION_SIMT_DEVICE void RoutePrivateH8V1If(__gm__ std::uint64_t* pairs, __gm
                                                std::uint32_t producerCount) noexcept
 {
     constexpr std::uint32_t localCounterWords = PrivateRouteStorage<BucketBits, PackedCounters>::requiredWords;
-    std::uint32_t const thread = AscendC::Simt::GetThreadIdx();
-    std::uint32_t const threadCount = AscendC::Simt::GetThreadNum();
-    std::uint32_t const producer = AscendC::Simt::GetBlockIdx();
-    std::uint32_t const blockCount = AscendC::Simt::GetBlockNum();
+    std::uint32_t const thread = threadIdx.x;
+    std::uint32_t const threadCount = blockDim.x;
+    std::uint32_t const producer = blockIdx.x;
+    std::uint32_t const blockCount = gridDim.x;
     for (std::uint32_t word = thread; word < localCounterWords; word += threadCount) {
         localCounters[word] = 0U;
     }
@@ -180,9 +180,9 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddPrivateRouteIf(__gm__ std::uint8_t* fil
     constexpr std::uint32_t
         localCounterWords = PrivateRouteStorage<BucketBits, PackedCounters>::requiredWords;
     ACLCO_PRIVATE_ROUTE_COUNTERS(localCounterWords);
-    AscendC::Simt::VF_CALL<
+    asc_vf_call<
         AddPrivateRouteIfSimt<Key, Policy, BucketBits, RecordsPerSegment, PackedCounters>>(
-        AscendC::Simt::Dim3{BLOOM_FILTER_ROUTE_THREAD_NUM}, filter, keys, stencil, workspace, selectedFlag,
+        dim3{BLOOM_FILTER_ROUTE_THREAD_NUM}, filter, keys, stencil, workspace, selectedFlag,
         localCounters, numBlocks, keyNum, hashSeed, producerCount);
 }
 
@@ -202,10 +202,10 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddPrivateApplySkip(__gm__ std::uint8_t* f
 #else
   __ubuf__ std::uint32_t* applyWorkspace = reinterpret_cast<__ubuf__ std::uint32_t*>(get_imm(0));
 #endif
-  AscendC::Simt::VF_CALL<AddPrivateApplySkipSimt<Policy, BucketBits, RecordsPerSegment, PackedCounters,
+  asc_vf_call<AddPrivateApplySkipSimt<Policy, BucketBits, RecordsPerSegment, PackedCounters,
                                                  FixedSlotsPerBlock, FixedBlockShift, BlocksPerTile, TilesPerBucket,
                                                  PreserveExisting>>(
-    AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, selectedFlag, applyWorkspace, hashSeed,
+    dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, selectedFlag, applyWorkspace, hashSeed,
     producerCount);
 }
 
@@ -224,10 +224,10 @@ COLLECTION_AIV_GLOBAL void BloomFilterAddPrivateCompactSparseApplySkip(
 #else
   __ubuf__ std::uint32_t* compactWorkspace = reinterpret_cast<__ubuf__ std::uint32_t*>(get_imm(0));
 #endif
-  AscendC::Simt::VF_CALL<AddPrivateCompactSparseApplySkipSimt<Policy, PreserveExisting, BucketBits,
+  asc_vf_call<AddPrivateCompactSparseApplySkipSimt<Policy, PreserveExisting, BucketBits,
                                                               RecordsPerSegment, FixedBlockShift, BlocksPerBucket,
                                                               FixedSlots>>(
-    AscendC::Simt::Dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, selectedFlag, compactWorkspace, hashSeed,
+    dim3{BLOOM_FILTER_THREAD_NUM}, filter, workspace, selectedFlag, compactWorkspace, hashSeed,
     producerCount);
 }
 

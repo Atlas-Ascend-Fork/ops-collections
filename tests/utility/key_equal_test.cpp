@@ -64,7 +64,7 @@ COLLECTION_SIMT_VF void CheckSentinelCompatibility(__gm__ uint32_t* result)
 }
 COLLECTION_AIV_GLOBAL void CheckSentinelCompatibilityKernel(__gm__ uint32_t* result)
 {
-  AscendC::Simt::VF_CALL<CheckSentinelCompatibility>(AscendC::Simt::Dim3{1}, result);
+  asc_vf_call<CheckSentinelCompatibility>(dim3{1}, result);
 }
 } // namespace
 

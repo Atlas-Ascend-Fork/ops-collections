@@ -535,7 +535,7 @@ output 均位于 GM，每个 thread 依据 key 执行少量、离散的按需读
 | warp shuffle/reduce | 不使用，单 key 查询不需要跨线程归约 |
 | atomic | 不使用，每个 thread 写不同 output element |
 
-使用的 Device 机制包括 `AscendC::Simt::VF_CALL`、`AscendC::Simt::Dim3`、`__gm__`、
+使用的 Device 机制包括 `asc_vf_call`、`dim3`、`__gm__`、
 `GetBlockIdx`、`GetBlockNum`、`GetThreadIdx`、`GetThreadNum` 和普通 GM load/store。
 
 ## 4.5 Device Ref 与 stream 生命周期

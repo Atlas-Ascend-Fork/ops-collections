@@ -20,6 +20,7 @@
 #include "hash_functions.h"
 #include "kernel_operator.h"
 #include "macros.h"
+#include "simt_api/asc_simt.h"
 #include "tests/common/acl_env.h"
 #include "tests/common/bloom_filter_golden.h"
 #include "tests/common/device_buffer.h"
@@ -37,10 +38,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM) inline void HashSimt(__gm__ std::uin
     __gm__ std::uint64_t* hashes = reinterpret_cast<__gm__ std::uint64_t*>(output);
     aclco::xxhash_64<Key> const hash{seed};
 
-    std::uint64_t index = static_cast<std::uint64_t>(AscendC::Simt::GetBlockIdx()) * AscendC::Simt::GetThreadNum() +
-                          AscendC::Simt::GetThreadIdx();
-    std::uint64_t const stride = static_cast<std::uint64_t>(AscendC::Simt::GetBlockNum()) *
-                                 AscendC::Simt::GetThreadNum();
+    std::uint64_t index = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x +
+                          threadIdx.x;
+    std::uint64_t const stride = static_cast<std::uint64_t>(gridDim.x) *
+                                 blockDim.x;
     for (; index < count; index += stride) {
         Key const key = input[index];
         hashes[index] = hash(key);
@@ -51,7 +52,7 @@ template <typename Key>
 COLLECTION_AIV_GLOBAL void XXHash64Device(__gm__ std::uint8_t* keys, __gm__ std::uint8_t* output, std::uint64_t count,
                                           std::uint64_t seed)
 {
-    AscendC::Simt::VF_CALL<HashSimt<Key>>(AscendC::Simt::Dim3{THREAD_NUM}, keys, output, count, seed);
+    asc_vf_call<HashSimt<Key>>(dim3{THREAD_NUM}, keys, output, count, seed);
 }
 
 } // namespace aclco::test::xxhash64_device_detail

@@ -31,10 +31,10 @@ template <typename Key, typename PairT>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void ExtractKeysSimt(__gm__ uint8_t* keys,
                                                                                      __gm__ uint8_t* pairs, uint32_t n)
 {
-    uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-    uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-    uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-    uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
+    uint32_t blockIndex = blockIdx.x;
+    uint32_t blockNumber = gridDim.x;
+    uint32_t globalIdx = blockIndex * blockDim.x + threadIdx.x;
+    uint32_t totalThreads = blockNumber * blockDim.x;
     for (uint32_t i = globalIdx; i < n; i += totalThreads) {
         *((__gm__ Key*)keys + i) = ((__gm__ PairT*)pairs + i)->first;
     }
@@ -46,10 +46,10 @@ template <typename Dummy = void>
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountZeroSimt(__gm__ uint8_t* mask, uint32_t n,
                                                                                    __gm__ uint32_t* zeroNum)
 {
-    uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-    uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-    uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-    uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
+    uint32_t blockIndex = blockIdx.x;
+    uint32_t blockNumber = gridDim.x;
+    uint32_t globalIdx = blockIndex * blockDim.x + threadIdx.x;
+    uint32_t totalThreads = blockNumber * blockDim.x;
     uint32_t localZero = 0;
     for (uint32_t i = globalIdx; i < n; i += totalThreads) {
         if (*((__gm__ uint8_t*)mask + i) == 0) {
@@ -57,7 +57,7 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void CountZeroSi
         }
     }
     if (localZero != 0) {
-        AscendC::Simt::AtomicAdd(zeroNum, localZero);
+        asc_atomic_add(zeroNum, localZero);
     }
 }
 
@@ -69,10 +69,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void MergeFindSi
                                                                                    __gm__ uint8_t* emptyValue,
                                                                                    uint32_t n)
 {
-    uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-    uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-    uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-    uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
+    uint32_t blockIndex = blockIdx.x;
+    uint32_t blockNumber = gridDim.x;
+    uint32_t globalIdx = blockIndex * blockDim.x + threadIdx.x;
+    uint32_t totalThreads = blockNumber * blockDim.x;
     Value empty = *((__gm__ Value*)emptyValue);
     for (uint32_t i = globalIdx; i < n; i += totalThreads) {
         Value cur = *((__gm__ Value*)out + i);
@@ -93,10 +93,10 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void MergeFindSi
 COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void MergeContainsSimt(__gm__ uint8_t* out,
                                                                                        __gm__ uint8_t* tmp, uint32_t n)
 {
-    uint32_t blockIndex = AscendC::Simt::GetBlockIdx();
-    uint32_t blockNumber = AscendC::Simt::GetBlockNum();
-    uint32_t globalIdx = blockIndex * AscendC::Simt::GetThreadNum() + AscendC::Simt::GetThreadIdx();
-    uint32_t totalThreads = blockNumber * AscendC::Simt::GetThreadNum();
+    uint32_t blockIndex = blockIdx.x;
+    uint32_t blockNumber = gridDim.x;
+    uint32_t globalIdx = blockIndex * blockDim.x + threadIdx.x;
+    uint32_t totalThreads = blockNumber * blockDim.x;
     for (uint32_t i = globalIdx; i < n; i += totalThreads) {
         if (*((__gm__ uint8_t*)tmp + i) != 0) {
             *((__gm__ uint8_t*)out + i) = 1;
@@ -108,25 +108,25 @@ COLLECTION_SIMT_VF LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void MergeContai
 template <typename Value>
 COLLECTION_AIV_GLOBAL void MergeFind(__gm__ uint8_t* out, __gm__ uint8_t* tmp, __gm__ uint8_t* emptyValue, uint32_t n)
 {
-    AscendC::Simt::VF_CALL<MergeFindSimt<Value>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, out, tmp, emptyValue, n);
+    asc_vf_call<MergeFindSimt<Value>>(dim3{DEFAULT_THREAD_NUM}, out, tmp, emptyValue, n);
 }
 
 template <typename Dummy = void>
 COLLECTION_AIV_GLOBAL void MergeContains(__gm__ uint8_t* out, __gm__ uint8_t* tmp, uint32_t n)
 {
-    AscendC::Simt::VF_CALL<MergeContainsSimt>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, out, tmp, n);
+    asc_vf_call<MergeContainsSimt>(dim3{DEFAULT_THREAD_NUM}, out, tmp, n);
 }
 
 template <typename Key, typename PairT>
 COLLECTION_AIV_GLOBAL void ExtractKeys(__gm__ uint8_t* keys, __gm__ uint8_t* pairs, uint32_t n)
 {
-    AscendC::Simt::VF_CALL<ExtractKeysSimt<Key, PairT>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, keys, pairs, n);
+    asc_vf_call<ExtractKeysSimt<Key, PairT>>(dim3{DEFAULT_THREAD_NUM}, keys, pairs, n);
 }
 
 template <typename Dummy = void>
 COLLECTION_AIV_GLOBAL void CountZero(__gm__ uint8_t* mask, uint32_t n, __gm__ uint32_t* zeroNum)
 {
-    AscendC::Simt::VF_CALL<CountZeroSimt<>>(AscendC::Simt::Dim3{DEFAULT_THREAD_NUM}, mask, n, zeroNum);
+    asc_vf_call<CountZeroSimt<>>(dim3{DEFAULT_THREAD_NUM}, mask, n, zeroNum);
 }
 
 } // namespace aclco
