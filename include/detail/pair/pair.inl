@@ -10,7 +10,9 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <cassert>
+#include <type_traits>
 #include <acl/acl.h>
 #include "utility/kernel_launch_utils.h"
 #include "utility/math_utils.h"
@@ -44,9 +46,9 @@ COLLECTION_HOST_DEVICE constexpr Pair<First, Second>::Pair(__gm__ Pair<F, S> con
 // }
 
 template <typename F, typename S>
-COLLECTION_HOST_DEVICE constexpr Pair<F, S> MakePair(F&& f, S&& s) noexcept
+COLLECTION_HOST_DEVICE constexpr Pair<std::decay_t<F>, std::decay_t<S>> MakePair(F&& f, S&& s) noexcept
 {
-    return Pair<F, S>(f, s);
+    return Pair<std::decay_t<F>, std::decay_t<S>>(f, s);
 }
 
 template <class T1, class T2, class U1, class U2>

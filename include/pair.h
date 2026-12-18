@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <type_traits>
 #include "macros.h"
 
 namespace aclco {
@@ -86,7 +87,7 @@ struct alignas(PairAlignment<First, Second>()) Pair {
  * @return 返回一个包含给定值的 Pair
  */
 template <typename F, typename S>
-COLLECTION_HOST_DEVICE constexpr Pair<F, S> MakePair(F&& f, S&& s) noexcept;
+COLLECTION_HOST_DEVICE constexpr Pair<std::decay_t<F>, std::decay_t<S>> MakePair(F&& f, S&& s) noexcept;
 
 /**
  * @brief 测试两个 Pair 的两个元素是否都相等
