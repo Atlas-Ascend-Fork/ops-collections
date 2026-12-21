@@ -1515,7 +1515,7 @@ auto extent = aclco::Extent<size_t>(10000);
 **Function signature:**
 
 ```cpp
-template<size_t BucketSize>
+template<int BucketSize>
 Storage();
 ```
 
