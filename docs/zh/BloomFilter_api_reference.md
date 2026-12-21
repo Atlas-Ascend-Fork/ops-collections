@@ -234,9 +234,9 @@ aclrtDestroyStream(stream);
 - `Hasher`：`aclco::xxhash_64<Key>`，可配置 64 位 seed；
 - `Word`：`uint32_t`；
 - `Extent::ValueType`：无符号整数类型；
-- `WordsPerBlock`：非零 2 的幂；
-- `PatternBits`：不大于 64，且必须被 `WordsPerBlock` 整除；
-- Add/Contains 布局乘积必须整除 `WordsPerBlock`；
+- `WordsPerBlock`：非零 2 的幂，且不大于 32；
+- `PatternBits`：必须是 `WordsPerBlock` 的正整数倍，且不超过 `min(64, 32 * WordsPerBlock)`；
+- Add/Contains 布局的各维度必须非零，每种布局的维度乘积必须整除 `WordsPerBlock`；
 - `0 < numBlocks <= UINT32_MAX`，且 word 数、字节数不得溢出宿主类型。
 
 默认 Add 布局为 H8V1，默认 Contains 布局为 H1V8。任务书 Contains 性能用例需显式

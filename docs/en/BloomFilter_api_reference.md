@@ -227,9 +227,9 @@ The host bulk kernel in this phase supports:
 - `Hasher`: `aclco::xxhash_64<Key>` with a configurable 64-bit seed;
 - `Word`: `uint32_t`;
 - `Extent::ValueType`: unsigned integer types;
-- `WordsPerBlock`: a non-zero power of two;
-- `PatternBits`: no greater than 64, and divisible by `WordsPerBlock`;
-- The Add/Contains layout product must divide `WordsPerBlock`;
+- `WordsPerBlock`: a non-zero power of two no greater than 32;
+- `PatternBits`: a positive multiple of `WordsPerBlock` up to `min(64, 32 * WordsPerBlock)`;
+- Each Add and Contains layout must have non-zero dimensions whose product divides `WordsPerBlock`;
 - `0 < numBlocks <= UINT32_MAX`, and the word count and byte count must not overflow the host types.
 
 The default Add layout is H8V1, and the default Contains layout is H1V8. The task-book Contains performance cases require explicitly
