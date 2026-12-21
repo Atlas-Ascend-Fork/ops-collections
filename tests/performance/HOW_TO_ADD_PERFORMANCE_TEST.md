@@ -330,7 +330,8 @@ auto map = map_factory::MakeStaticMap<Key, Value, BS, map_factory::DefaultProbin
 
 - `"uniform"`: 均匀分布
 - `"normal"`: 正态分布
-- `"sequential"`: 顺序分布
+- `"zipfian"`: Zipfian 分布
+- `"exponential"`: 指数分布
 
 ---
 

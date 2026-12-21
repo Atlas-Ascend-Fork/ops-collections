@@ -330,7 +330,8 @@ auto map = map_factory::MakeStaticMap<Key, Value, BS, map_factory::DefaultProbin
 
 - `"uniform"`: Uniform distribution
 - `"normal"`: Normal distribution
-- `"sequential"`: Sequential distribution
+- `"zipfian"`: Zipfian distribution
+- `"exponential"`: Exponential distribution
 
 ---
 
