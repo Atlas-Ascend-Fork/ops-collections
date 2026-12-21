@@ -9,56 +9,65 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #pragma once
-#include <limits>
 #include <algorithm>
+#include <limits>
+#include <stdexcept>
 #include "utility/math_utils.h"
 #include "utility/prime.h"
 #include "probing_scheme.h"
 
 namespace aclco {
 
+template <int32_t Stride, bool DoubleHash, typename SizeType, std::size_t N>
+[[nodiscard]] constexpr uint64_t RoundedExtentSize(uint64_t requested)
+{
+    static_assert(Stride > 0, "BucketSize must be positive");
+    auto buckets = IntDivCeil(std::max(requested, uint64_t{1}), Stride);
+    if constexpr (DoubleHash) {
+        auto const prime = LowerBound(primes.begin(), primes.end(), buckets);
+        if (prime == primes.end()) {
+            return 0;
+        }
+        buckets = static_cast<uint64_t>(*prime);
+    } else {
+        buckets += (requested == 0);
+    }
+
+    // Check before multiplication to avoid overflow. Static extents reserve dynamicExtent.
+    constexpr auto limit = N == dynamicExtent ?
+                               std::numeric_limits<SizeType>::max() :
+                               std::min<uint64_t>(std::numeric_limits<SizeType>::max(), dynamicExtent - 1);
+    return buckets <= limit / Stride ? buckets * Stride : 0;
+}
+
+template <int32_t Stride, bool DoubleHash, typename SizeType, std::size_t N>
+[[nodiscard]] constexpr auto MakeRoundedExtent(Extent<SizeType, N> ext)
+{
+    if constexpr (N == dynamicExtent) {
+        auto const size = RoundedExtentSize<Stride, DoubleHash, SizeType, N>(static_cast<SizeType>(ext));
+        if (size == 0) {
+            throw std::invalid_argument("Invalid input Extent");
+        }
+        return Extent<SizeType, dynamicExtent>{static_cast<SizeType>(size)};
+    } else {
+        constexpr auto size = RoundedExtentSize<Stride, DoubleHash, SizeType, N>(N);
+        if (size == 0) {
+            throw std::invalid_argument("Invalid input Extent");
+        }
+        return Extent<SizeType, size>{};
+    }
+}
+
 template <int32_t BucketSize, typename SizeType, std::size_t N>
 [[nodiscard]] auto constexpr MakeValidExtent(Extent<SizeType, N> ext)
 {
-    auto constexpr stride = BucketSize;
-    auto constexpr maxPrime = primes.back();
-    auto constexpr maxValue = (static_cast<uint64_t>(std::numeric_limits<SizeType>::max()) < maxPrime) ?
-                                  std::numeric_limits<SizeType>::max() :
-                                  static_cast<SizeType>(maxPrime);
-    auto const size = IntDivCeil(std::max(static_cast<SizeType>(ext), static_cast<SizeType>(1)), stride);
-
-    if (size > maxValue) {
-        throw std::invalid_argument("Invalid input Extent");
-    }
-
-    if constexpr (N == dynamicExtent) {
-        return Extent<SizeType, dynamicExtent>{
-            static_cast<SizeType>(*LowerBound(primes.begin(), primes.end(), static_cast<uint64_t>(size)) * stride)};
-    } else {
-        return Extent<SizeType, static_cast<std::size_t>(
-                                    *LowerBound(primes.begin(), primes.end(), static_cast<uint64_t>(size)) * stride)>{};
-    }
+    return MakeRoundedExtent<BucketSize, true>(ext);
 }
 
 template <typename ProbingScheme, typename Storage, typename SizeType, std::size_t N>
 [[nodiscard]] auto constexpr MakeValidExtent(Extent<SizeType, N> ext)
 {
-    if constexpr (aclco::IsDoubleHashing<ProbingScheme>::value) {
-        return MakeValidExtent<Storage::bucketSize, SizeType, N>(ext);
-    } else {
-        auto constexpr stride = Storage::bucketSize; // 后续新增线程组功能时需要扩展
-
-        if constexpr (N == dynamicExtent) {
-            auto const size = IntDivCeil(std::max(static_cast<SizeType>(ext), static_cast<SizeType>(1)), stride) +
-                              static_cast<SizeType>(ext == 0);
-            return Extent<SizeType, dynamicExtent>(size * stride);
-        } else {
-            auto constexpr size = IntDivCeil(Max<SizeType, static_cast<SizeType>(ext), static_cast<SizeType>(1)>(),
-                                             stride) +
-                                  static_cast<SizeType>(ext == 0);
-            return Extent<SizeType, size * stride>();
-        }
-    }
+    return MakeRoundedExtent<Storage::bucketSize, IsDoubleHashing<ProbingScheme>::value>(ext);
 }
 
 } // namespace aclco

@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <type_traits>
 
 #include "extent.h"
@@ -103,4 +105,59 @@ TEST_CASE("Static DoubleHashing extents use only prime bucket rounding", "[exten
     constexpr auto linear20 = aclco::MakeValidExtent<Linear, aclco::Storage<5>>(aclco::Extent<Size, 20>{});
     static_assert(std::is_same_v<decltype(linear20), const aclco::Extent<Size, 20>>);
     REQUIRE(static_cast<Size>(linear20) == 20);
+}
+
+TEST_CASE("MakeValidExtent rejects rounded capacities that overflow SizeType", "[extent]")
+{
+    using DoubleHash = aclco::DoubleHashing<aclco::murmurhash3_32<std::uint32_t>>;
+    using Linear = aclco::LinearProbing<aclco::murmurhash3_32<std::uint32_t>>;
+
+    SECTION("DoubleHashing dynamic overflow throws")
+    {
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<DoubleHash, aclco::Storage<5>>(aclco::Extent<std::uint8_t>{250})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<DoubleHash, aclco::Storage<1>>(aclco::Extent<std::uint8_t>{252})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<DoubleHash, aclco::Storage<5>>(
+                              aclco::Extent<std::uint16_t>{std::numeric_limits<std::uint16_t>::max()})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<DoubleHash, aclco::Storage<5>>(
+                              aclco::Extent<std::uint32_t>{std::numeric_limits<std::uint32_t>::max()})),
+                          std::invalid_argument);
+    }
+
+    SECTION("LinearProbing dynamic overflow throws")
+    {
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<Linear, aclco::Storage<4>>(aclco::Extent<std::uint8_t>{255})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<Linear, aclco::Storage<128>>(aclco::Extent<std::uint8_t>{0})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<Linear, aclco::Storage<4>>(
+                              aclco::Extent<std::uint32_t>{std::numeric_limits<std::uint32_t>::max()})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<Linear, aclco::Storage<4>>(
+                              aclco::Extent<std::size_t>{std::numeric_limits<std::size_t>::max()})),
+                          std::invalid_argument);
+    }
+
+    SECTION("Static overflow and dynamicExtent sentinel collision throw")
+    {
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<DoubleHash, aclco::Storage<5>>(aclco::Extent<std::uint8_t, 250>{})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS((aclco::MakeValidExtent<Linear, aclco::Storage<4>>(aclco::Extent<std::uint8_t, 255>{})),
+                          std::invalid_argument);
+        REQUIRE_THROWS_AS(
+            (aclco::MakeValidExtent<Linear, aclco::Storage<5>>(aclco::Extent<std::size_t, aclco::dynamicExtent - 1>{})),
+            std::invalid_argument);
+    }
+
+    SECTION("Exact representable maxima remain valid")
+    {
+        auto maxLinear = aclco::MakeValidExtent<Linear, aclco::Storage<5>>(
+            aclco::Extent<std::uint32_t>{std::numeric_limits<std::uint32_t>::max()});
+        REQUIRE(static_cast<std::uint32_t>(maxLinear) == std::numeric_limits<std::uint32_t>::max());
+
+        auto maxDoubleHash = aclco::MakeValidExtent<DoubleHash, aclco::Storage<5>>(aclco::Extent<std::uint8_t>{215});
+        REQUIRE(static_cast<std::uint8_t>(maxDoubleHash) == 215);
+    }
 }
