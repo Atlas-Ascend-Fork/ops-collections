@@ -28,7 +28,7 @@ In the following table, `n` and `outputCapacity` are both of type `aclco::Extent
 
 | Method | Behavior |
 | --- | --- |
-| `Insert(pairs, n, stream)` | Inserts a Pair array and returns the failure count. When the capacity is insufficient, a prefix of the input indices is accepted and existing elements are unchanged. A non-zero-length empty input returns n. |
+| `Insert(pairs, n, stream)` | Inserts a Pair array and returns the failure count. When the capacity is insufficient, a prefix of the input indices is accepted and existing elements are unchanged. If `n > 0` and `pairs` is null, throws `std::invalid_argument`. |
 | `InsertIf<Stencil, Predicate>(pairs, stencil, n, stream)` | Default-constructs the device predicate and inserts only the selected elements. When the capacity is insufficient, a prefix of the selected elements in input order is accepted, and the number of selected-but-not-inserted elements is returned. |
 | `Contains(keys, output, n, stream)` | Outputs n bools, `true` on a hit. |
 | `ContainsIf<Stencil, Predicate>(keys, stencil, output, n, stream)` | Writes `false` when the predicate does not hold; otherwise performs the query. |

@@ -28,7 +28,7 @@ map.Clear(stream);
 
 | 方法 | 行为 |
 | --- | --- |
-| `Insert(pairs, n, stream)` | 插入 Pair 数组并返回失败数。容量不足时接纳输入索引前缀，已有元素不变。非零长度空输入返回 n。 |
+| `Insert(pairs, n, stream)` | 插入 Pair 数组并返回失败数。容量不足时接纳输入索引前缀，已有元素不变。若 `n > 0` 且 `pairs` 为空指针，则抛出 `std::invalid_argument`。 |
 | `InsertIf<Stencil, Predicate>(pairs, stencil, n, stream)` | 默认构造设备谓词，仅插入选中元素。容量不足时接纳选中元素的输入顺序前缀，返回选中但未插入的数量。 |
 | `Contains(keys, output, n, stream)` | 输出 n 个 bool，命中为 true。 |
 | `ContainsIf<Stencil, Predicate>(keys, stencil, output, n, stream)` | 谓词不成立时写 false，否则查询。 |
