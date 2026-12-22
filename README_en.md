@@ -154,9 +154,9 @@ Run all functional test cases:
 bash scripts/build.sh -r
 ```
 
-Run individual test cases (replace `<test-name>` with the concrete test name):
+Use `--test-name` to select test binaries by filename or substring and `--test-pattern` to filter Catch2 test cases by tag.
 ```sh
-bash scripts/build.sh -r --test-name <test-name>
+bash scripts/build.sh -r --test-name collection_tests_static_map_insert_test --test-pattern "[insert]"
 ```
 
 #### Running performance test cases

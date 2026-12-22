@@ -149,8 +149,10 @@ bash scripts/build.sh -r
 
 #### Running a single test
 
+Use `--test-name` to select test binaries by filename or substring and `--test-pattern` to filter Catch2 test cases by tag.
+
 ```sh
-bash scripts/build.sh -r --test-name <test-name>
+bash scripts/build.sh -r --test-name collection_tests_static_map_insert_test --test-pattern "[insert]"
 ```
 
 ### 4.2 Performance tests

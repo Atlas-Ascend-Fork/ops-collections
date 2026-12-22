@@ -154,9 +154,9 @@ bash scripts/build.sh -b
 bash scripts/build.sh -r
 ```
 
-运行个别测试用例（`<test-name>`替换为具体测试名称）：
+用 `--test-name` 按文件名或文件名子串选择测试程序，用 `--test-pattern` 按标签筛选 Catch2 测试用例。
 ```sh
-bash scripts/build.sh -r --test-name <test-name>
+bash scripts/build.sh -r --test-name collection_tests_static_map_insert_test --test-pattern "[insert]"
 ```
 
 #### 执行性能测试用例
