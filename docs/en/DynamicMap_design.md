@@ -146,7 +146,7 @@ class DynamicMap {
 
 The "usable capacity" of a sub-table is defined as
 
-`usable(cap) = floor(maxLoadFactor × cap) - minInsertSize`
+`usable(cap) = max(0, floor(maxLoadFactor × cap) - minInsertSize)`
 
 to reserve probing margin and prevent open-addressing probe chains from degrading under high load.
 
@@ -172,7 +172,7 @@ flowchart TD
     B -- Yes --> C{"idx < number of existing sub-tables?"}
     C -- Yes --> D["cap = submaps(idx).Capacity()"]
     C -- No --> E["cap = nextCapacity_; create a new sub-table; nextCapacity_ ×= 2"]
-    D --> F["usable = floor(0.6·cap) − minInsertSize"]
+    D --> F["usable = max(0, floor(maxLoadFactor·cap) − minInsertSize)"]
     E --> F
     F --> G{"usable ≥ remaining?"}
     G -- Yes --> Z

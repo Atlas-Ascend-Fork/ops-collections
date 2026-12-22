@@ -146,7 +146,7 @@ class DynamicMap {
 
 子表的"可用容量"定义为
 
-`usable(cap) = floor(maxLoadFactor × cap) - minInsertSize`
+`usable(cap) = max(0, floor(maxLoadFactor × cap) - minInsertSize)`
 
 以预留探测裕量、避免高负载下开放寻址探测链退化。
 
@@ -172,7 +172,7 @@ flowchart TD
     B -- 是 --> C{"idx < 已有子表数?"}
     C -- 是 --> D["cap = submaps(idx).Capacity()"]
     C -- 否 --> E["cap = nextCapacity_; 新建子表; nextCapacity_ ×= 2"]
-    D --> F["usable = floor(0.6·cap) − minInsertSize"]
+    D --> F["usable = max(0, floor(maxLoadFactor·cap) − minInsertSize)"]
     E --> F
     F --> G{"usable ≥ remaining?"}
     G -- 是 --> Z
