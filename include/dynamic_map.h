@@ -56,6 +56,7 @@ public:
             submaps_ = std::move(other.submaps_);
             submapSize_ = std::move(other.submapSize_);
             size_ = other.size_;
+            activeTombstones_ = other.activeTombstones_;
             totalCapacity_ = other.totalCapacity_;
             nextCapacity_ = other.nextCapacity_;
             minInsertSize_ = other.minInsertSize_;
@@ -153,6 +154,7 @@ public:
                                                              storage_, stream));
                 submaps_.back()->SetErasedKey(erasedKey_, stream); // 启用墓碑删除
                 submapSize_.push_back(0);
+                activeTombstones_ = 0;
                 totalCapacity_ += submaps_.back()->Capacity();
                 nextCapacity_ = cap * GROWTH_FACTOR;
             }
@@ -327,6 +329,10 @@ public:
             SizeType failed = submaps_[s]->Erase(keys, n, stream); // 返回失败(未删)数
             SizeType del = n - failed;                             // 该表实际删除数
             submapSize_[s] -= (submapSize_[s] >= del) ? del : submapSize_[s];
+            if (s == ActiveIdx()) {
+                // Erase preserves probe chains. Inserts only claim genuinely empty slots.
+                activeTombstones_ += del;
+            }
             total += del;
         }
         size_ -= (size_ >= total) ? total : size_;
@@ -354,6 +360,7 @@ public:
         for (auto& s : submapSize_)
             s = 0;
         size_ = 0;
+        activeTombstones_ = 0;
     }
 
 private:
@@ -453,7 +460,8 @@ private:
     {
         size_t a = ActiveIdx();
         SizeType usable = Usable(submaps_[a]->Capacity());
-        return (usable > submapSize_[a]) ? (usable - submapSize_[a]) : 0;
+        SizeType occupied = submapSize_[a] + activeTombstones_;
+        return (usable > occupied) ? (usable - occupied) : 0;
     }
 
     void DiscardPreparedSubmap()
@@ -491,6 +499,7 @@ private:
             CheckRetOrThrow(aclrtStreamWaitEvent(stream, prepEvent_), "DynamicMap::ActivateNext::aclrtStreamWaitEvent");
             submaps_.push_back(std::move(nextSubmap_));
             submapSize_.push_back(0);
+            activeTombstones_ = 0;
             totalCapacity_ += submaps_.back()->Capacity();
             nextCapacity_ = nextSubmapCap_ * GROWTH_FACTOR;
             nextSubmapCap_ = 0; // 预建表已激活，清空其容量记录
@@ -504,6 +513,7 @@ private:
             std::make_unique<MapType>(Extent{newCap}, emptyKey_, emptyValue_, pred_, probingScheme_, storage_, stream));
         submaps_.back()->SetErasedKey(erasedKey_, stream); // 启用墓碑删除
         submapSize_.push_back(0);
+        activeTombstones_ = 0;
         totalCapacity_ += submaps_.back()->Capacity();
         nextCapacity_ = newCap * GROWTH_FACTOR;
     }
@@ -524,6 +534,12 @@ private:
     {
         if (ActiveRoom() >= n)
             return;
+        // Reclaim a fully erased submap on the insertion stream instead of growing it.
+        if (activeTombstones_ && submapSize_.back() == 0 && n <= Usable(submaps_.back()->Capacity())) {
+            submaps_.back()->ClearAsync(stream);
+            activeTombstones_ = 0;
+            return;
+        }
         ActivateNext(GrowTarget(n), stream);
     }
 
@@ -583,6 +599,7 @@ private:
 
     std::vector<std::unique_ptr<MapType>> submaps_;
     std::vector<SizeType> submapSize_;
+    SizeType activeTombstones_ = 0; // Only the last submap accepts new keys.
     SizeType size_, totalCapacity_, nextCapacity_, minInsertSize_;
     float maxLoadFactor_;
     Key emptyKey_;
