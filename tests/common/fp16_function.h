@@ -63,7 +63,8 @@ COLLECTION_HOST_DEVICE uint16_t FloatToFp16(float f)
         if (fMant == 0) {
             return static_cast<uint16_t>((sign << 15) | 0x7C00U);
         } else {
-            return static_cast<uint16_t>((sign << 15) | 0x7C00U | (fMant >> 13));
+            uint32_t const payload = fMant >> 13;
+            return static_cast<uint16_t>((sign << 15) | 0x7C00U | (payload == 0 ? 1U : payload));
         }
     }
 
