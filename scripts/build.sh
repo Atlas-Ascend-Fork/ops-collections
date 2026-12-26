@@ -14,7 +14,7 @@ set -euo pipefail
 # 集合测试框架构建和运行脚本
 # 功能包括：编译模式配置、构建 Catch2、构建主项目、运行测试
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(CDPATH= cd "$(dirname "$0")/.." && pwd)"
 
 # 默认配置
 compile_mode="default"
