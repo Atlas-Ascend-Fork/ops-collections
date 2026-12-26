@@ -191,11 +191,11 @@ FILE_PATTERNS          = *.h \
 # 需要扫描的文件后缀：覆盖OPS-collections的源码类型
 RECURSIVE              = YES
 # 是否递归扫描子目录：YES（遍历所有子目录的源码）
-EXCLUDE                = ./docs/API文档和使用示例.md \
-                         ./docs/BloomFilter_API文档和使用示例.md \
-                         ./docs/DynamicMap_API文档和使用示例.md \
-                         ./docs/RoaringBitmap_API文档和使用示例.md \
-                         ./docs/开发指导.md
+EXCLUDE                = ./docs/zh/api_reference.md \
+                         ./docs/zh/BloomFilter_api_reference.md \
+                         ./docs/zh/DynamicMap_api_reference.md \
+                         ./docs/zh/RoaringBitmap_api_reference.md \
+                         ./docs/zh/development_guide.md
 # 排除的文件/目录
 EXCLUDE_SYMLINKS       = NO
 # 是否排除符号链接：NO
@@ -215,7 +215,7 @@ EXAMPLE_PATTERNS       =
 # 示例文件后缀
 EXAMPLE_RECURSIVE      = YES
 # 是否递归扫描示例目录：YES
-IMAGE_PATH             = ./docs/images
+IMAGE_PATH             = ./docs/zh/images
 # 图片路径：文档中引用的图片（如类图、使用示例图）
 INPUT_FILTER           =
 # 输入过滤脚本：预处理源码后再解析
@@ -364,7 +364,7 @@ HTML_STYLESHEET        =
 # 自定义CSS样式表：为空则使用默认
 HTML_EXTRA_STYLESHEET  =
 # 额外CSS样式表：为空则不添加
-HTML_EXTRA_FILES       = ./docs/images/architecture.png
+HTML_EXTRA_FILES       = ./docs/zh/images/architecture.drawio.svg
 # 额外HTML文件（如图片、脚本）：为空则不添加
 HTML_COLORSTYLE_HUE    = 220
 # HTML色调：值 0 表示红色，60 表示黄色，120 表示绿色，180 表示青色，240 表示蓝色

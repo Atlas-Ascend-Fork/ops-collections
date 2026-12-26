@@ -594,22 +594,22 @@ function setup_graphviz() {
 
 function stage_doxygen_markdown() {
   mkdir -p "$doxygen_markdown"
-  sed -e 's|开发指导\.md|Development_Guide.md|g' -e 's|\.\./README\.md|index.html|g' \
-    "${ROOT_DIR}/docs/API文档和使用示例.md" > "${doxygen_markdown}/API.md"
-  cp "${ROOT_DIR}/docs/RoaringBitmap_API文档和使用示例.md" "${doxygen_markdown}/RoaringBitmap_API.md"
-  cp "${ROOT_DIR}/docs/BloomFilter_API文档和使用示例.md" "${doxygen_markdown}/BloomFilter_API.md"
-  cp "${ROOT_DIR}/docs/DynamicMap_API文档和使用示例.md" "${doxygen_markdown}/DynamicMap_API.md"
+  sed -e 's|development_guide\.md|Development_Guide.md|g' -e 's|\.\./\.\./README\.md|index.html|g' \
+    "${ROOT_DIR}/docs/zh/api_reference.md" > "${doxygen_markdown}/API.md"
+  cp "${ROOT_DIR}/docs/zh/RoaringBitmap_api_reference.md" "${doxygen_markdown}/RoaringBitmap_API.md"
+  cp "${ROOT_DIR}/docs/zh/BloomFilter_api_reference.md" "${doxygen_markdown}/BloomFilter_API.md"
+  cp "${ROOT_DIR}/docs/zh/DynamicMap_api_reference.md" "${doxygen_markdown}/DynamicMap_API.md"
   cp "${ROOT_DIR}/tests/performance/HOW_TO_ADD_PERFORMANCE_TEST.md" "${doxygen_markdown}/Performance_Guide.md"
-  sed -e 's|API文档和使用示例\.md|API.md|g' -e 's|\.\./README\.md|index.html|g' \
-    "${ROOT_DIR}/docs/开发指导.md" > "${doxygen_markdown}/Development_Guide.md"
+  sed -e 's|api_reference\.md|API.md|g' -e 's|\.\./\.\./README\.md|index.html|g' \
+    "${ROOT_DIR}/docs/zh/development_guide.md" > "${doxygen_markdown}/Development_Guide.md"
   sed \
-    -e 's|docs/API文档和使用示例\.md|API.md|g' \
-    -e 's|docs/RoaringBitmap_API文档和使用示例\.md|RoaringBitmap_API.md|g' \
-    -e 's|docs/BloomFilter_API文档和使用示例\.md|BloomFilter_API.md|g' \
-    -e 's|docs/DynamicMap_API文档和使用示例\.md|DynamicMap_API.md|g' \
+    -e 's|docs/zh/api_reference\.md|API.md|g' \
+    -e 's|docs/zh/RoaringBitmap_api_reference\.md|RoaringBitmap_API.md|g' \
+    -e 's|docs/zh/BloomFilter_api_reference\.md|BloomFilter_API.md|g' \
+    -e 's|docs/zh/DynamicMap_api_reference\.md|DynamicMap_API.md|g' \
     -e 's|tests/performance/HOW_TO_ADD_PERFORMANCE_TEST\.md|Performance_Guide.md|g' \
-    -e 's|docs/开发指导\.md|Development_Guide.md|g' \
-    -e 's|docs/images/architecture\.png|architecture.png|g' \
+    -e 's|docs/zh/development_guide\.md|Development_Guide.md|g' \
+    -e 's|docs/zh/images/architecture\.drawio\.svg|architecture.drawio.svg|g' \
     "${ROOT_DIR}/README.md" | sed -E \
       -e 's|\(API\.md#([^)]+)\)|(@ref autotoc_md\1)|g' \
       -e 's|\(RoaringBitmap_API\.md#([^)]+)\)|(@ref \1)|g' \
