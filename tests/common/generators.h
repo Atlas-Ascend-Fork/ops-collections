@@ -123,6 +123,16 @@ uint64_t GetUpper(size_t n)
   return upper;
 }
 
+template <typename K>
+inline K DistributionUpper(uint64_t upper)
+{
+    if constexpr (std::is_same_v<K, fp16_t>) {
+        return fp16_t{FloatToFp16(static_cast<float>(upper))};
+    } else {
+        return static_cast<K>(upper);
+    }
+}
+
 template <typename T>
 using DistFunc = std::function<T()>;
 
@@ -160,13 +170,14 @@ inline DistFunc<T> MakeDistribution(const std::string& distName, T upper, std::m
         }
     } else if (distName == "zipfian") {
         double theta = 1.0;
-        double zeta = ComputeZeta(static_cast<uint64_t>(upper), theta);
         if constexpr (std::is_same_v<T, fp16_t>) {
-            return [&, upper, zeta, theta]() {
+            const auto limit = static_cast<uint64_t>(static_cast<float>(upper));
+            double zeta = ComputeZeta(limit, theta);
+            return [&, upper, limit, zeta, theta]() {
                 std::uniform_real_distribution<double> u(0.0, 1.0);
                 double uVal = u(rng);
                 double sum = 0.0;
-                for (uint64_t k = 1; k <= static_cast<uint64_t>(upper); ++k) {
+                for (uint64_t k = 1; k <= limit; ++k) {
                     sum += 1.0 / (std::pow(static_cast<double>(k), theta) * zeta);
                     if (sum > uVal) {
                         T result{};
@@ -179,6 +190,7 @@ inline DistFunc<T> MakeDistribution(const std::string& distName, T upper, std::m
                 return result;
             };
         } else {
+            double zeta = ComputeZeta(static_cast<uint64_t>(upper), theta);
             return [&, upper, zeta, theta]() {
                 std::uniform_real_distribution<double> u(0.0, 1.0);
                 double uVal = u(rng);
@@ -213,6 +225,9 @@ inline DistFunc<T> MakeDistribution(const std::string& distName, T upper, std::m
             };
         }
     } else if (distName == "exponential") {
+        if (static_cast<double>(upper) == 1.0) {
+            return [upper]() { return upper; };
+        }
         double lambda = 2.0 / static_cast<double>(upper);
         if constexpr (std::is_same_v<T, fp16_t>) {
             return [&, upper, lambda]() {
@@ -266,7 +281,7 @@ inline auto MakeExamples(
         return std::vector<Slot>{};
     }
 
-    auto dist = MakeDistribution<K>(keyDistribution, upper, rng);
+    auto dist = MakeDistribution<K>(keyDistribution, DistributionUpper<K>(upper), rng);
     std::vector<Slot> out;
     out.reserve(n);
 
@@ -378,7 +393,7 @@ inline auto MakeExamplesWithDuplicates(
       return std::vector<Slot>{};
   }
   std::uniform_int_distribution<std::size_t> pick(0, uniqueN - 1);
-  auto dist = MakeDistribution<K>(keyDistribution, upper, rng);
+  auto dist = MakeDistribution<K>(keyDistribution, DistributionUpper<K>(upper), rng);
 
   std::vector<Slot> out;
   out.reserve(n);
