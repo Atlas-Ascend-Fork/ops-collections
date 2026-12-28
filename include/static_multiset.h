@@ -62,14 +62,15 @@ public:
             tableCapacity_ *= 2;
         }
         constexpr std::size_t slotBytes = sizeof(Key) + sizeof(uint64_t);
-        constexpr std::size_t workBytes = detail::static_multiset::WORK_SIZE * sizeof(uint64_t);
+        workElements_ = WorkElements();
+        const std::size_t workBytes = workElements_ * sizeof(uint64_t);
         constexpr std::size_t maxBytes = std::numeric_limits<std::size_t>::max();
         if (capacity_ > (maxBytes - workBytes) / sizeof(Key) ||
             tableCapacity_ > (maxBytes - workBytes - capacity_ * sizeof(Key)) / slotBytes) {
             throw std::invalid_argument("StaticMultiset: hash storage size overflow");
         }
         ordered_ = Allocate(capacity_ * sizeof(Key));
-        work_ = Allocate(detail::static_multiset::WORK_SIZE * sizeof(uint64_t));
+        work_ = Allocate(workBytes);
         Clear(stream);
     }
     StaticMultiset(const StaticMultiset&) = delete;
@@ -87,12 +88,14 @@ public:
           directBase_(other.directBase_),
           uniformCount_(other.uniformCount_),
           uniformLength_(other.uniformLength_),
+          workElements_(other.workElements_),
           counts_(std::move(other.counts_)),
           keys_(std::move(other.keys_)),
           ordered_(std::move(other.ordered_)),
           work_(std::move(other.work_))
     {
         other.capacity_ = other.tableCapacity_ = other.size_ = 0;
+        other.workElements_ = 0;
     }
     /**
      * @brief Release owned storage and transfer another container.
@@ -110,11 +113,13 @@ public:
             directBase_ = other.directBase_;
             uniformCount_ = other.uniformCount_;
             uniformLength_ = other.uniformLength_;
+            workElements_ = other.workElements_;
             counts_ = std::move(other.counts_);
             keys_ = std::move(other.keys_);
             ordered_ = std::move(other.ordered_);
             work_ = std::move(other.work_);
             other.capacity_ = other.tableCapacity_ = other.size_ = 0;
+            other.workElements_ = 0;
         }
         return *this;
     }
@@ -374,7 +379,17 @@ private:
         }
     }
     static void Sync(aclrtStream stream) { Check(aclrtSynchronizeStream(stream), "synchronize stream"); }
-    static uint32_t QueryBlocks() { return platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv(); }
+    static uint32_t QueryBlocks()
+    {
+        auto blocks = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
+        return blocks > 0 ? blocks : detail::static_multiset::BLOCKS;
+    }
+    static std::size_t WorkElements()
+    {
+        constexpr std::size_t warpsPerBlock = detail::static_multiset::QUERY_THREADS / 32;
+        const std::size_t countElements = static_cast<std::size_t>(QueryBlocks()) * warpsPerBlock + 1;
+        return std::max<std::size_t>(detail::static_multiset::WORK_SIZE, countElements);
+    }
     uint8_t* CountsData() const { return counts_.get(); }
     uint8_t* KeysData() const { return keys_.get(); }
     void CheckState() const
@@ -399,11 +414,11 @@ private:
         detail::static_multiset::ClearKernel<Key><<<detail::static_multiset::BLOCKS, 0, stream>>>(
             hash ? KeysData() : nullptr, CountsData(), tableCapacity_, empty_);
     }
-    SizeType ReadTotal(aclrtStream stream)
+    SizeType ReadTotal(aclrtStream stream, std::size_t totalIndex = detail::static_multiset::PARTITIONS)
     {
         Sync(stream);
         uint64_t total = 0;
-        Check(aclrtMemcpy(&total, sizeof(total), work_.get() + detail::static_multiset::PARTITIONS * sizeof(uint64_t),
+        Check(aclrtMemcpy(&total, sizeof(total), work_.get() + totalIndex * sizeof(uint64_t),
                           sizeof(total), ACL_MEMCPY_DEVICE_TO_HOST),
               "read total");
         return total;
@@ -581,29 +596,31 @@ private:
             detail::static_multiset::ScanBlocksKernel<false>
                 <<<detail::static_multiset::BLOCKS, 0, stream>>>(work_.get());
             detail::static_multiset::ScanKernel<false><<<1, 0, stream>>>(work_.get());
+            return ReadTotal(stream);
         } else {
-            uint8_t* total = work_.get() + detail::static_multiset::PARTITIONS * sizeof(uint64_t);
             auto blocks = QueryBlocks();
-            constexpr uint32_t WARPS_PER_BLOCK =
-                detail::static_multiset::QUERY_THREADS / 32;
-            if (blocks * WARPS_PER_BLOCK > detail::static_multiset::PARTITIONS) {
+            constexpr std::size_t warpsPerBlock = detail::static_multiset::QUERY_THREADS / 32;
+            const std::size_t warps = static_cast<std::size_t>(blocks) * warpsPerBlock;
+            if (warps + 1 > workElements_) {
                 throw std::runtime_error("Count reduction workspace too small");
             }
             auto partial = work_.get();
+            uint8_t* total = work_.get() + warps * sizeof(uint64_t);
             detail::static_multiset::CountKernel<Key>
                 <<<blocks, 0, stream>>>(Bytes(keys), n, empty_, KeysData(), CountsData(),
-                                       tableCapacity_, partial, direct_, directBase_,
-                                       uniformCount_, uniformLength_);
+                                        tableCapacity_, partial, direct_, directBase_,
+                                        uniformCount_, uniformLength_);
             detail::static_multiset::CountFinalizeKernel<<<1, 0, stream>>>(
-                partial, total, blocks * WARPS_PER_BLOCK);
+                partial, total, static_cast<uint32_t>(warps));
+            return ReadTotal(stream, warps);
         }
-        return ReadTotal(stream);
     }
     SizeType capacity_ = 0, tableCapacity_ = 0, size_ = 0;
     Key empty_;
     bool direct_ = false;
     uint64_t directBase_ = 0;
     uint64_t uniformCount_ = 0, uniformLength_ = 0;
+    std::size_t workElements_ = 0;
     Buffer counts_, keys_, ordered_, work_;
 };
 } // namespace aclco
