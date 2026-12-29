@@ -61,14 +61,14 @@ class DeviceBuffer
   void Resize(std::size_t count, aclrtMemMallocPolicy policy = ACL_MEM_MALLOC_HUGE_FIRST)
   {
     Reset();
-    count_ = count;
-    if (count_ == 0) {
+    if (count == 0) {
       return;
     }
     void* p = nullptr;
-    uint32_t ret = aclrtMalloc(&p, Bytes(), policy);
+    uint32_t ret = aclrtMalloc(&p, count * sizeof(T), policy);
     CheckAcl(ret, "aclrtMalloc");
     ptr_ = static_cast<T*>(p);
+    count_ = count;
   }
 
   void Reset()
