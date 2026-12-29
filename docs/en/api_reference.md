@@ -403,7 +403,7 @@ void InsertOrAssignAsync(void *values, Extent valueNum, aclrtStream stream);
 
 **Return value description:**
 
-- `InsertOrAssign`: Returns the number of key-value pairs that failed insertion or assignment (failing only when the hash table is full)
+- `InsertOrAssign`: Returns the number of key-value pairs that failed insertion or assignment (including failures caused by the reserved `emptyKey` or a full table)
 - `InsertOrAssignAsync`: No return value
 
 **Function description:**

@@ -403,7 +403,7 @@ void InsertOrAssignAsync(void *values, Extent valueNum, aclrtStream stream);
 
 **返回值说明：**
 
-- `InsertOrAssign`：返回插入或更新失败的键值对数量（仅当哈希表已满时才会失败）
+- `InsertOrAssign`：返回插入或更新失败的键值对数量（包括使用保留键 `emptyKey` 或表满导致的插入失败）
 - `InsertOrAssignAsync`：无返回值
 
 **功能说明：**
