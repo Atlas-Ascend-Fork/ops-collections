@@ -30,8 +30,8 @@ The performance test framework is based on the following core components:
 
 The framework automatically performs the following operations:
 - Multiple test iterations (up to 50)
-- Computes the mean and standard deviation of CPU time and device time
-- Automatically stops iterating when the results are judged stable based on the relative standard deviation (RSD)
+- Computes the mean CPU time, mean device time, and standard deviation of device time
+- Stops iterating when the relative standard deviation (RSD) of device time indicates stable results
 - Outputs detailed test statistics
 
 ### Test Execution Flow
